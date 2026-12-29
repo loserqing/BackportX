@@ -1,0 +1,160 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 768 768" width="1536" height="1536" font-family="Helvetica Neue, PingFang SC, Microsoft YaHei, sans-serif">
+<title id="bx-title">BackportX Java backport architecture</title>
+<desc id="bx-desc">BackportX freezes a baseline and checks the draft locally. Optional DeepSeek proposals go through local scope checks and the same verification gates. Results remain available for human review.</desc>
+<defs>
+<g id="bx-plate" stroke-linejoin="round" stroke="#6B8396" stroke-width="1.2">
+<path d="M0 60H80L82 63H2Z M80 0L82 3V63L80 60Z" fill="#EAF1F6"/>
+<path d="M0 0H80V60H0Z" fill="#FFFFFF"/>
+</g>
+<g id="bx-in" transform="matrix(1 .25 -.55 .68 -23 -35)">
+<use xlink:href="#bx-plate" transform="translate(9 15)"/>
+<use xlink:href="#bx-plate" transform="translate(4.5 7.5)"/>
+<use xlink:href="#bx-plate"/>
+<path d="M7 8H69M7 14H40M7 49H53" stroke="#6B8396" stroke-width="2"/>
+<path d="M6 21H73V31H6Z" fill="#EAF1F6"/>
+<path d="M6 34H73V44H6Z" fill="#CFEEEA"/>
+<path d="M10 26H17M24 26H57" stroke="#6B8396" stroke-width="2"/>
+<path d="M10 39H17M13.5 35.5V42.5M24 39H66" stroke="#007970" stroke-width="2"/>
+</g>
+<g id="bx-lock" stroke-linejoin="round" stroke="#6B8396" stroke-width="1.1">
+<path d="M-36 -21V17C-36 34 36 34 36 17V-21" fill="#EAF1F6"/>
+<path d="M-36 -21V15C-36 22 -23 26 -13 26V-15Z" fill="#FFFFFF" stroke="none"/>
+<path d="M-36 -9C-36 8 36 8 36 -9M-36 3C-36 20 36 20 36 3" fill="none"/>
+<ellipse cx="0" cy="-21" rx="36" ry="11" fill="#FFFFFF"/>
+<ellipse cx="0" cy="-21" rx="25" ry="6" fill="#CFEEEA" stroke="#CBDCE4"/>
+<path d="M10 6V0A10 10 0 0 1 30 0V6" fill="none" stroke="#007970" stroke-width="3"/>
+<rect x="4" y="5" width="32" height="24" rx="4" fill="#FFFFFF" stroke="#007970" stroke-width="1.8"/>
+<path d="M20 15V21" stroke="#007970" stroke-width="3"/>
+<circle cx="20" cy="15" r="3" fill="#007970" stroke="none"/>
+</g>
+<g id="bx-patch" transform="matrix(1 .25 -.55 .68 -23 -30)">
+<use xlink:href="#bx-plate"/>
+<path d="M6 6H74V17H6Z" fill="#CFEEEA"/>
+<path d="M12 11H34" stroke="#007970" stroke-width="2"/>
+<path d="M9 26H25M9 47H25M56 36H72" stroke="#6B8396" stroke-width="2.3"/>
+<path d="M27 26C43 26 35 36 50 36M27 47C43 47 35 36 50 36" stroke="#007970" fill="none" stroke-width="2.5"/>
+<g stroke="#007970" fill="#FFFFFF" stroke-width="2">
+<circle cx="26" cy="26" r="4"/>
+<circle cx="26" cy="47" r="4"/>
+<circle cx="52" cy="36" r="4" fill="#007970"/>
+</g>
+</g>
+<g id="bx-test" transform="matrix(1 .25 -.55 .68 -23 -32)">
+<use xlink:href="#bx-plate" transform="translate(4 7)"/>
+<use xlink:href="#bx-plate"/>
+<path d="M28 3H52V10H28Z" fill="#EAF1F6" stroke="#6B8396"/>
+<path d="M27 20H66M27 33H66M27 46H54" stroke="#6B8396" stroke-width="2"/>
+<path d="M10 18L15 23L22 14M10 31L15 36L22 27" fill="none" stroke="#007970" stroke-width="2.6"/>
+<rect x="11" y="42" width="8" height="8" fill="none" stroke="#6B8396" stroke-width="1.6"/>
+</g>
+<g id="bx-route" stroke="#007970" stroke-width="1.5" fill="#FFFFFF" stroke-linejoin="round">
+<path d="M-45 0L0 31L45 0V4L0 35L-45 4Z" fill="#CFEEEA"/>
+<path d="M-45 0L0 -31L45 0L0 31Z" fill="#FFFFFF"/>
+<path d="M16 0H-17M-10 -7L-17 0L-10 7M0 0V17M-6 11L0 17L6 11" stroke-width="2.4" fill="none"/>
+</g>
+<g id="bx-out" stroke-linejoin="round" stroke="#6B8396" stroke-width="1.1">
+<path d="M-44 19V-21H-15L-9 -13H38V25H-44Z" fill="#EAF1F6"/>
+<path d="M-28 -29H16L26 -19V19H-28Z" fill="#FFFFFF"/>
+<path d="M16 -29V-19H26M-21 -15H3M-21 -9H18M-21 -3H8" fill="none"/>
+<path d="M-44 25L-34 -3H47L37 25Z" fill="#CFEEEA" stroke="#007970"/>
+<path d="M-34 1H42L35 22H-41Z" stroke="none" fill="#FFFFFF"/>
+<path d="M-25 8H-3M-27 14H9" stroke="#007970" stroke-width="2"/>
+</g>
+<g id="bx-model" fill="#FFFFFF" stroke="#7540BC" stroke-width="1.5">
+<path d="M-30 20C-54 20 -54 -11 -32 -12C-28 -36 6 -39 16 -18C30 -23 40 -12 38 -2C56 4 47 20 33 20Z" fill="#F0E9FF"/>
+<path d="M-19 4L-8 -10L7 6L19 -5M-8 -10L19 -5M-19 4L7 6" fill="none"/>
+<circle cx="-19" cy="4" r="3.5"/>
+<circle cx="-8" cy="-10" r="3.5"/>
+<circle cx="7" cy="6" r="3.5"/>
+<circle cx="19" cy="-5" r="3.5"/>
+</g>
+<g id="bx-edit" transform="matrix(1 .25 -.55 .68 -23 -30)">
+<use xlink:href="#bx-plate"/>
+<path d="M0 0H80V12H0Z" fill="#EAF1F6" stroke="#6B8396"/>
+<path d="M7 6H10M14 6H17M21 6H24" stroke="#6B8396" stroke-width="3"/>
+<path d="M15 22L8 30L15 38M26 22L33 30L26 38M23 20L18 40" stroke="#007970" stroke-width="2.2" fill="none"/>
+<path d="M42 23H68M42 30H63M42 37H70M10 49H49" stroke="#6B8396" stroke-width="2"/>
+<path d="M48 49L51 41L77 15L84 22L58 48Z" fill="#CFEEEA" stroke="#007970" stroke-width="1.6"/>
+</g>
+<g id="bx-dep" stroke="#6B8396" stroke-width="1.3" fill="#FFFFFF">
+<path d="M-30 -16L18 -4L-3 21M18 -4L39 -26" stroke="#007970" stroke-width="2" fill="none"/>
+<path d="M-30 -29L-12 -24V-9L-22 -2L-40 -7V-22Z M-40 -22L-22 -17L-12 -24M-22 -17V-2"/>
+<path d="M-4 5L14 10V25L4 32L-14 27V12Z M-14 12L4 17L14 10M4 17V32"/>
+<path d="M18 -18L36 -13V2L26 9L8 4V-11Z M8 -11L26 -6L36 -13M26 -6V9" fill="#CFEEEA" stroke="#007970"/>
+<circle cx="39" cy="-26" r="4" stroke="#007970"/>
+</g>
+</defs>
+<rect width="100%" height="100%" fill="#FFFFFF"/>
+<g transform="translate(16 57)">
+<text x="9" y="23" text-anchor="start" font-size="19" font-weight="650" fill="#132F46">BackportX</text>
+<text x="9" y="45" text-anchor="start" font-size="13" font-weight="400" fill="#466078">Java backport architecture   /   CLI repair workflow</text>
+<path d="M9 60H727" stroke="#CBDCE4" stroke-width="1" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<use xlink:href="#bx-in" transform="translate(122.66666666666667 111) scale(1)"/>
+<text x="122.66666666666667" y="167" text-anchor="middle" font-size="16" font-weight="600" fill="#132F46">Load the inputs</text>
+<text x="122.66666666666667" y="188" text-anchor="middle" font-size="12.5" font-weight="400" fill="#132F46">Upstream change and Git history</text>
+<text x="122.66666666666667" y="206" text-anchor="middle" font-size="12" font-weight="400" fill="#466078">Legacy source, tests and libraries</text>
+<use xlink:href="#bx-lock" transform="translate(368 111) scale(1)"/>
+<text x="368" y="167" text-anchor="middle" font-size="16" font-weight="600" fill="#132F46">Freeze the baseline</text>
+<text x="368" y="188" text-anchor="middle" font-size="12.5" font-weight="400" fill="#132F46">Identify affected APIs and tests</text>
+<text x="368" y="206" text-anchor="middle" font-size="12" font-weight="400" fill="#466078">Lock inputs and expected behavior</text>
+<use xlink:href="#bx-patch" transform="translate(613.3333333333334 111) scale(1)"/>
+<text x="613.3333333333334" y="167" text-anchor="middle" font-size="16" font-weight="600" fill="#132F46">Draft the backport</text>
+<text x="613.3333333333334" y="188" text-anchor="middle" font-size="12.5" font-weight="400" fill="#132F46">Adapt calls to the legacy API</text>
+<text x="613.3333333333334" y="206" text-anchor="middle" font-size="12" font-weight="400" fill="#466078">Bring in required changes</text>
+<use xlink:href="#bx-out" transform="translate(122.66666666666667 306) scale(1)"/>
+<text x="122.66666666666667" y="362" text-anchor="middle" font-size="16" font-weight="600" fill="#132F46">Report the outcome</text>
+<text x="122.66666666666667" y="383" text-anchor="middle" font-size="12.5" font-weight="400" fill="#132F46">Require both checks to pass</text>
+<text x="122.66666666666667" y="401" text-anchor="middle" font-size="12" font-weight="400" fill="#466078">Keep the draft and evidence</text>
+<use xlink:href="#bx-route" transform="translate(368 306) scale(1)"/>
+<text x="368" y="362" text-anchor="middle" font-size="16" font-weight="600" fill="#132F46">Assess the result</text>
+<text x="368" y="383" text-anchor="middle" font-size="12.5" font-weight="400" fill="#132F46">Stop on success or a hard blocker</text>
+<text x="368" y="401" text-anchor="middle" font-size="12" font-weight="400" fill="#466078">Retry when evidence points to a fix</text>
+<use xlink:href="#bx-test" transform="translate(613.3333333333334 306) scale(1)"/>
+<text x="613.3333333333334" y="362" text-anchor="middle" font-size="16" font-weight="600" fill="#132F46">Verify independently</text>
+<text x="613.3333333333334" y="383" text-anchor="middle" font-size="12.5" font-weight="400" fill="#132F46">Run JUnit and rollback checks</text>
+<text x="613.3333333333334" y="401" text-anchor="middle" font-size="12" font-weight="400" fill="#466078">JaCoCo and japicmp checks</text>
+<use xlink:href="#bx-model" transform="translate(122.66666666666667 504) scale(1)"/>
+<text x="122.66666666666667" y="560" text-anchor="middle" font-size="16" font-weight="600" fill="#7540BC">DeepSeek · optional</text>
+<text x="122.66666666666667" y="581" text-anchor="middle" font-size="12.5" font-weight="400" fill="#132F46">Inspect methods and feedback</text>
+<text x="122.66666666666667" y="599" text-anchor="middle" font-size="12" font-weight="400" fill="#466078">Propose edits or stop</text>
+<use xlink:href="#bx-edit" transform="translate(368 504) scale(1)"/>
+<text x="368" y="560" text-anchor="middle" font-size="16" font-weight="600" fill="#132F46">Revise locally</text>
+<text x="368" y="581" text-anchor="middle" font-size="12.5" font-weight="400" fill="#132F46">Check the proposed method edits</text>
+<text x="368" y="599" text-anchor="middle" font-size="12" font-weight="400" fill="#466078">Enforce scope and legacy constraints</text>
+<use xlink:href="#bx-dep" transform="translate(613.3333333333334 504) scale(1)"/>
+<text x="613.3333333333334" y="560" text-anchor="middle" font-size="16" font-weight="600" fill="#132F46">Resolve dependencies</text>
+<text x="613.3333333333334" y="581" text-anchor="middle" font-size="12.5" font-weight="400" fill="#132F46">Trace changes with javac and Git</text>
+<text x="613.3333333333334" y="599" text-anchor="middle" font-size="12" font-weight="400" fill="#466078">Remove each change and retest</text>
+<path d="M187.66666666666669 111L320 111" stroke="#007970" stroke-width="1.55" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<path d="M313 106.66L320 111L313 115.34" stroke="#007970" stroke-width="1.55" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<path d="M416 111L547.3333333333334 111" stroke="#007970" stroke-width="1.55" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<path d="M540.3333333333334 106.66L547.3333333333334 111L540.3333333333334 115.34" stroke="#007970" stroke-width="1.55" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<path d="M613.3333333333334 218L613.3333333333334 261" stroke="#007970" stroke-width="1.55" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<path d="M617.6733333333334 254L613.3333333333334 261L608.9933333333333 254" stroke="#007970" stroke-width="1.55" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<path d="M547.3333333333334 306L426 306" stroke="#007970" stroke-width="1.55" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<path d="M433 310.34L426 306L433 301.66" stroke="#007970" stroke-width="1.55" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<path d="M310 306L181.66666666666669 306" stroke="#007970" stroke-width="1.55" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<path d="M188.66666666666669 310.34L181.66666666666669 306L188.66666666666669 301.66" stroke="#007970" stroke-width="1.55" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<text x="490.6666666666667" y="294" text-anchor="middle" font-size="12" font-weight="400" fill="#007970">Result</text>
+<text x="245.33333333333334" y="294" text-anchor="middle" font-size="12" font-weight="400" fill="#007970">Finish</text>
+<path d="M368 414L368 459" stroke="#007970" stroke-width="1.55" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<path d="M372.34 452L368 459L363.66 452" stroke="#007970" stroke-width="1.55" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<text x="358" y="445" text-anchor="end" font-size="12" font-weight="400" fill="#007970">Up to 2 proposals</text>
+<path d="M434 504L561.3333333333334 504" stroke="#007970" stroke-width="1.55" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<path d="M554.3333333333334 499.66L561.3333333333334 504L554.3333333333334 508.34" stroke="#007970" stroke-width="1.55" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<text x="490.6666666666667" y="492" text-anchor="middle" font-size="12" font-weight="400" fill="#007970">Build</text>
+<path d="M613.3333333333334 460L613.3333333333334 415" stroke="#007970" stroke-width="1.55" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<path d="M608.9933333333333 422L613.3333333333334 415L617.6733333333334 422" stroke="#007970" stroke-width="1.55" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<text x="603.3333333333334" y="442" text-anchor="end" font-size="12" font-weight="400" fill="#007970">Recheck</text>
+<path d="M304 494L180.66666666666669 494" stroke="#7540BC" stroke-width="1.55" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 4"/>
+<path d="M187.66666666666669 498.34L180.66666666666669 494L187.66666666666669 489.66" stroke="#7540BC" stroke-width="1.55" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<path d="M180.66666666666669 515L304 515" stroke="#7540BC" stroke-width="1.55" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 4"/>
+<path d="M297 510.66L304 515L297 519.34" stroke="#7540BC" stroke-width="1.55" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<text x="245.33333333333334" y="483" text-anchor="middle" font-size="12" font-weight="400" fill="#7540BC">Context</text>
+<text x="245.33333333333334" y="535" text-anchor="middle" font-size="12" font-weight="400" fill="#7540BC">Edits</text>
+<path d="M9 617H727" stroke="#CBDCE4" stroke-width="1" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="none"/>
+<text x="9" y="642" text-anchor="start" font-size="13" font-weight="600" fill="#132F46">Output</text>
+<text x="68" y="642" text-anchor="start" font-size="12" font-weight="400" fill="#466078">candidate.patch    /    report.json    /    repair.json</text>
+<text x="727" y="642" text-anchor="end" font-size="12" font-weight="400" fill="#466078">No automatic merge or release</text>
+</g>
+</svg>

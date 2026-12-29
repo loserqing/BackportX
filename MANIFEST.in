@@ -1,0 +1,6 @@
+include HISTORY.md README.md README.zh-CN.md LICENSE EVALUATION.md SECURITY.md CONTRIBUTING.md samples.csv
+recursive-include examples *.java *.py
+recursive-include tests *.py
+include tools/install_japicmp.py tools/compare.py
+include REFERENCE.md ROADMAP.md THIRD_PARTY.md examples/README.md
+recursive-include docs *.md *.png *.svg *.gif

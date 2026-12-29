@@ -1,0 +1,87 @@
+# BackportX
+
+**Bring a Java fix to an older branch. See which behavior it changes.**
+
+[Quick start](#quick-start) · [Architecture](#architecture) · [CLI reference](REFERENCE.md) · [Evaluation](EVALUATION.md) · [中文说明](README.zh-CN.md)
+
+An upstream fix changes a method that your maintenance branch has already extended. A clean cherry-pick would tell you that the lines fit. Would callers of the old overload still get the result they depend on?
+
+BackportX takes three source trees, drafts a patch and can run the upstream and legacy tests side by side. It leaves the target untouched. You get a diff to review and a report showing exactly which tests changed outcome.
+
+**Experimental CLI** · Apache-2.0 · Python 3.11+ · Git · JDK 17 for the demo · No model required
+
+![Local demo of a successful fix, a legacy regression and an already passing target](docs/demo.gif)
+
+## Quick start
+
+From a checkout on macOS or Linux, put `java` and `javac` on your path. Review the [example code](examples/demo.py) first. The demo compiles and runs bundled Java fixtures with your user permissions.
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install .
+python tools/install_japicmp.py
+backportx doctor
+python examples/demo.py --download
+```
+
+The setup script fetches japicmp 0.23.1. The demo downloads JUnit Console 1.11.4. Both verify pinned SHA-256 digests. With local JARs, pass the japicmp path to the setup script and run `python examples/demo.py --junit junit.jar`. For another run, add `--out out/second`.
+
+## One change, three outcomes
+
+The upstream author wants a reversed interval to have length zero. The older branch also exposes `length(int end)`. BackportX keeps that overload and changes the two-argument method.
+
+```diff
+ public static int length(int end) { return length(0, end); }
+ public static int length(int start, int end) {
+-    return end - start;
++    return Math.max(0, end - start);
+ }
+```
+
+| Case | What happens on the maintenance branch | CLI verdict |
+| --- | --- | --- |
+| `fix` | `length(5, 2)` changes from −3 to 0. Both legacy tests stay green. | `FIX_EVIDENCE` |
+| `conflict` | The same patch fixes the upstream assertion. A legacy caller relies on −3 to tell direction. | `LEGACY_CONFLICT` |
+| `already` | The target already returns 0. Its source still differs from upstream. Assessment stops before writing a patch. | `TARGETS_ALREADY_PASS` |
+
+Open `out/demo/fix/candidate.patch` and compare `out/demo/{fix,conflict}/report.json`. Both reports show the same fixed assertion under `checks.focus.fixed`. Only the second lists a failure under `checks.legacy.regressions`. A maintainer has to decide whether changing that behavior is acceptable.
+
+The demo succeeds when all three verdicts match. **Only the first patch passes the example's checks.** [Read the evidence and reproduce each case](examples/README.md).
+
+## Try your own change
+
+Start with production source directories for one upstream change and the older branch. Keep matching package paths. Choose an output directory that does not yet exist.
+
+```sh
+backportx port --before upstream-before --after upstream-after \
+  --target maintenance --out out/draft
+```
+
+A draft can exit successfully with `REVIEW`. Check `report.json` before using a patch. To verify, supply a matching old binary, dependencies and JUnit tests in an [environment file](REFERENCE.md#verify-against-a-legacy-environment).
+
+```sh
+backportx port --before upstream-before --after upstream-after \
+  --target maintenance --out out/verified \
+  --verify environment.json --trust-tests
+```
+
+Use `--trust-tests` only with reviewed inputs in an isolated workspace. The CLI has no built-in OS sandbox. Keep reports private and run the project's complete CI before merging. [Execution and data handling](SECURITY.md)
+
+## Architecture
+
+![Java backport workflow from source snapshots through independent verification, bounded repair and review](docs/architecture.png)
+
+[Open the vector diagram](docs/architecture.svg) · [Follow the workflow in the source](docs/architecture.md)
+
+The diagram shows the optional repair workflow. A normal draft runs locally. With verification enabled, the CLI compares old and candidate behavior using the same selected tests. Historical repair adds a second check against the old environment.
+
+In the combined repair mode, DeepSeek can inspect selected methods and propose edits. Local tools constrain the scope and the verifier makes the decision. The model cannot change the acceptance tests. Model access is opt-in and sends selected code outside your environment.
+
+## How far does it get?
+
+A previous development replay compiled 30 of 48 known changes and passed strict checks on 8. A later run of the revised repair loop on five selected hard cases produced **zero new strict passes**. Those runs used different builds and answer different questions. Neither estimates success on a new project.
+
+Use BackportX when you have a known upstream change, a reproducible old classpath and tests worth preserving. Multi-module builds, generated sources and undocumented caller expectations still need maintainer input.
+
+[Results and limitations](EVALUATION.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Third-party tools](THIRD_PARTY.md) · [License](LICENSE)
