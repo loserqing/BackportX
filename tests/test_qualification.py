@@ -236,7 +236,7 @@ class Fixtures(TestCase):
             },
         ) as mock:
             fixtures.evaluate(self.v, report)
-            self.assertEqual(mock.call_args.args[3], [jar])
+            self.assertEqual(mock.call_args.args[3], [jar.resolve(strict=True)])
         row = report["fixture_diagnostics"]["suites"]["focus"]
         self.assertEqual(row["status"], "NO_BASELINE")
         self.assertEqual(row["candidate"], {"LINKAGE": 1})

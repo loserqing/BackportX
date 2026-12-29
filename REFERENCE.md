@@ -4,7 +4,7 @@ Use `port --assess-only --verify env.json --trust-tests` with the usual source a
 
 For trusted sources, add `--semantic-assessment --target-coverage tools/evidence.json` to replay selected tests on the upstream before, upstream after and legacy implementations. These observations never authorize delivery.
 
-Local development build 0.1.0a2.dev0 · [Historical single-module rebuilds and test controls (Chinese)](HISTORY.md). The evaluation table describes the earlier alpha.
+Alpha release 0.1.0a2 · [Historical single-module rebuilds and test controls (Chinese)](HISTORY.md). The evaluation table describes the earlier alpha.
 
 **A Java backport assistant for maintainers of older release branches.** Generate a reviewable patch from an upstream change, preserve local declarations and run the result against old binaries and independent JUnit suites.
 

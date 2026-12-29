@@ -4,7 +4,7 @@
 
 配合 `--semantic-assessment --target-coverage tools/evidence.json` 可对受信任源码执行[三版本语义预检](HISTORY.md#三版本语义预检)。
 
-本地开发版 0.1.0a2.dev0 · [单模块历史构建、对照测试和版本迁移](HISTORY.md)。原评估表对应上一版。
+Alpha 发布版 0.1.0a2 · [单模块历史构建、对照测试和版本迁移](HISTORY.md)。原评估表对应上一版。
 
 BackportX 帮助维护旧版 Java 分支。给出上游修改前、修改后和旧版本三份生产源码，生成待审查的差异文件。默认在本机处理，源码目录保持不变。
 

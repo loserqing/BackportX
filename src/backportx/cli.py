@@ -224,7 +224,7 @@ def main(argv=None):
         prog="backportx",
         description="Review Java backports without modifying a checkout.",
     )
-    parser.add_argument("--version", action="version", version="%(prog)s 0.1.0a2.dev0")
+    parser.add_argument("--version", action="version", version="%(prog)s 0.1.0a2")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("doctor", help="check local Git and JDK")
     resolver = sub.add_parser(
