@@ -157,6 +157,7 @@ class Fixtures(TestCase):
             base="b",
             old="a",
             paths={"a": set(), "b": {self.helper}},
+            git=lambda *args: "",
             read=lambda *args: "package p; class Helper { static int n(){return 2;} }",
         )
         self.v = Verifier(
@@ -188,6 +189,95 @@ class Fixtures(TestCase):
             0,
         )
         self.assertTrue((self.root / "output/p/Helper.class").exists())
+
+    def test_partial_closure_does_not_mask_another_missing_api(self):
+        self.case.write_text(
+            "package p; class UseTest { int n(){return Helper.n()+missing();} }"
+        )
+        fixtures.native(self.v, self.history)
+        entry = load(self.root / "fixture-probe/report.json")["suites"]["focus"]
+        self.assertEqual(entry["status"], "PARTIAL")
+        self.assertEqual(entry["resolved"], ["Helper"])
+        self.assertFalse(self.v.cfg["sources"])
+        self.assertEqual(
+            self.v.suite(self.root, "focus", [])["status"], "TEST_COMPILE_ERROR"
+        )
+        self.assertEqual(
+            fixtures.missing_symbols(self.root / "focus-compile.log"), {"missing"}
+        )
+        (helper,) = self.v.native_helpers[(self.case,)]
+        helper.write_text("package p; class Helper {}")
+        with self.assertRaisesRegex(ValueError, "overlay drift"):
+            self.v.suite(self.root, "focus", [])
+
+    def test_frozen_replay_is_independent_of_native_helper_selection(self):
+        # The upstream dependency exists only in the diagnostic compiler.
+        helper = self.root / "Helper.java"
+        helper.write_text(self.history.read())
+        classes = self.root / "api"
+        self.assertEqual(
+            self.v.compile(self.root, "fixture", [helper], classes, [], True), 0
+        )
+        self.v.baseline.mkdir()
+        (self.v.baseline / "focus-compile.log").write_text("symbol: class Helper")
+        report = {"focus": {"status": "TEST_COMPILE_ERROR"}}
+        with (
+            patch.object(fixtures, "build", return_value=(self.v, [classes])),
+            patch.object(
+                fixtures, "repeated", side_effect=ValueError("runtime unavailable")
+            ),
+        ):
+            fixtures.freeze(
+                self.v,
+                self.history,
+                Snapshot({"Helper.java": helper.read_text()}),
+                report,
+            )
+        data = load(self.v.fixture_manifest)
+        self.assertEqual(data["mode"], "DIAGNOSTIC_ONLY")
+        self.assertEqual(data["suites"]["focus"]["status"], "COMPILED")
+        self.assertEqual(data["suites"]["focus"]["reason"], "runtime unavailable")
+        self.assertEqual(report["focus"]["status"], "TEST_COMPILE_ERROR")
+        self.assertFalse(self.v.libs)
+
+    def test_uncompilable_helper_not_installed(self):
+        self.history.read = lambda *args: (
+            "package p; class Helper { static int n(){return missing();} }"
+        )
+        fixtures.native(self.v, self.history)
+        self.assertFalse(self.v.native_helpers)
+        self.assertFalse(self.v.cfg["sources"])
+
+    def test_common_prerequisite_must_be_unchanged_and_symmetric(self):
+        from backportx.test_dependencies import overlays
+        from backportx.fixture_methods import index
+
+        def snap(body):
+            return Snapshot({"C.java": "class C { " + body + " }"})
+
+        before = snap("static int helper(){return n();} static int n(){return 1;}")
+        after = snap(
+            "static int helper(){return n();} static int n(){return 1;} int other;"
+        )
+        tests = Snapshot({"Test.java": "class Test { int run(){return C.helper();} }"})
+        refs = index(
+            self.v,
+            self.root / "bindings",
+            Snapshot({**before.sources, **tests.sources}),
+            [],
+            [],
+        )
+        old = snap("")
+        left, right, members = overlays(
+            before, after, old, snap("int other;"), tests, refs, {"helper"}
+        )
+        self.assertEqual(set(members), {"C#helper()", "C#n()"})
+        self.assertNotEqual(left.id, right.id)
+        changed = snap("static int helper(){return n();} static int n(){return 2;}")
+        with self.assertRaisesRegex(ValueError, "changed by upstream"):
+            overlays(before, changed, old, old, tests, refs, {"helper"})
+        with self.assertRaises(ValueError):
+            overlays(before, after, old, before, tests, refs, {"helper"})
 
     def test_missing_value_is_not_a_class(self):
         self.case.write_text("package p; class UseTest { int n(){return Helper;} }")
@@ -236,7 +326,7 @@ class Fixtures(TestCase):
             },
         ) as mock:
             fixtures.evaluate(self.v, report)
-            self.assertEqual(mock.call_args.args[3], [jar.resolve(strict=True)])
+            self.assertEqual(mock.call_args.args[3], [jar])
         row = report["fixture_diagnostics"]["suites"]["focus"]
         self.assertEqual(row["status"], "NO_BASELINE")
         self.assertEqual(row["candidate"], {"LINKAGE": 1})

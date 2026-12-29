@@ -204,7 +204,19 @@ def checks(pre, post, candidate, key):
     return apply_edits(candidate, edits)
 
 
-def regenerate(action, v, history, pre, post, old, candidate, contract, proposal=None):
+def regenerate(
+    action,
+    v,
+    history,
+    pre,
+    post,
+    old,
+    candidate,
+    contract,
+    proposal=None,
+    *,
+    downstream=False,
+):
     h = copy.copy(history) if history else None
     root = v.root / "history"
     root.mkdir()
@@ -223,6 +235,21 @@ def regenerate(action, v, history, pre, post, old, candidate, contract, proposal
             [i for i in providers if i["path"] != removed]
         )
         record["restored"] = [removed]
+    elif (
+        downstream
+        and action == "EXPAND_CHECKS"
+        and proposal is None
+        and not (history and history.record["providers"])
+        and all(
+            k in post.members
+            and k in candidate.members
+            and sig(post.members[k].node) == sig(candidate.members[k].node)
+            for k in contract["existing"]
+        )
+    ):
+        from .downstream import transfer
+
+        updated = transfer(v, pre, post, old, candidate, contract["existing"])
     elif isinstance(proposal, dict):
         from .proposal import replace
 
@@ -309,6 +336,7 @@ def retry(
     planner=None,
     *,
     feedback=False,
+    offline_feedback=False,
     strategies=False,
     agent_owns_behavior=False,
 ):
@@ -319,6 +347,16 @@ def retry(
 
     action = route(report)
     trace = dict(action=action, initial=summary(report), selected="initial", attempts=1)
+    if (
+        not report["accepted"]
+        and getattr(verifier, "local_drafts", None)
+        and report.get("lifecycle", {}).get("planner") == "local"
+    ):
+        from .composition import attempt
+
+        return attempt(
+            verifier, history, target, candidate, info, report, verify, trace
+        )
     if planner:
         trace["planner"] = dict(model=planner.model, calls=0, status="NOT_ROUTED")
     if agent_owns_behavior and action == "EXPAND_CHECKS":
@@ -371,6 +409,7 @@ def retry(
             candidate,
             report["contract"],
             proposal,
+            downstream=offline_feedback,
         )
     except (ValueError, KeyError, subprocess.TimeoutExpired) as exc:
         if proposal is not None:
@@ -422,7 +461,7 @@ def retry(
         return search(
             planner, result, v, h, base, revised, post, metadata, verify, trace
         ) or (report, trace)
-    if feedback and planner:
+    if (feedback and planner) or (offline_feedback and planner is None):
         from .feedback import retry as refine
 
         final = refine(

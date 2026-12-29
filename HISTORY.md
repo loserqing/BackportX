@@ -1,6 +1,6 @@
 # 旧版重建与跨版本迁移
 
-Alpha 发布版 0.1.0a2。原有的局部编译模式保留。在传给 `--verify` 的 JSON 中加上 `rebuild`，启用单模块源码重建。所有路径相对该 JSON 文件。需要受信任的源码和测试，运行时使用 `--trust-tests`。
+本地开发版 0.1.0a3.dev0。原有的局部编译模式保留。在传给 `--verify` 的 JSON 中加上 `rebuild`，启用单模块源码重建。所有路径相对该 JSON 文件。需要受信任的源码和测试，运行时使用 `--trust-tests`。
 
 ```json
 {
@@ -152,7 +152,7 @@ curl -fsSL https://repo.maven.apache.org/maven2/org/jacoco/org.jacoco.agent/0.8.
 - 对自引用泛型基类和直接子类，要求旧声明与上游改前一致，同时核对类型形参和父类实参。对于单个参数中引入的下界通配符，要求改动以外的声明与实现保持一致。候选仍由 javac、japicmp、原测试共同验证。二进制兼容时仍可能出现源码兼容问题。
 - 对工厂返回的匿名实现，只允许在上下文一致且方法与本次新增抽象契约对应的情况下插入覆盖方法。旧版已有的成员保留。新增声明的注解与旧版导入重名时，使用上游全限定名。普通类型冲突仍然停止。
 - 可选模型获得方法间关联信息、旧版独有的直接副作用、提前返回和清理逻辑。必要片段丢失、顺序变化或引入未知调用时拒绝该草稿。上游与旧版代码上下文可包含关联方法体片段。只对允许发送给外部模型的代码启用。单符号检查不能证明语义等价。
-- 从编译器记录中对照相同调用表达式的实际绑定。见 candidate/overloads.json。发现重载目标变化时，原本可通过的候选转为 BINDING_REVIEW。缺少完整绑定时标记 UNAVAILABLE。不同表达式、动态分派和反射不在此项判断内。
+- 从编译器记录中对照相同调用表达式的实际绑定。见 candidate/overloads.json。发现重载目标变化时，原本可通过的候选转为 BINDING_REVIEW。缺少完整绑定时标记 UNAVAILABLE。生产与测试 JDK 不同时，使用生产 javac 同目录的 java 执行 Calls.java，沿用原 release 与 classpath。采集器最低支持 JDK 11。缺失启动器、符号或完整输出均不能证明稳定。不同表达式、动态分派和反射不在此项判断内。
 - 若未提供旧测试清单，可在明确配置的历史测试源码根目录中查找同包的 ClassTest、ClassTests 或 TestClass。见 discovery.json。禁止把相同路径的上游测试当作旧版回归。抽象测试基类通过可识别的同包具体子类运行。多模块重名、间接继承与项目专有测试发现规则可能需要显式配置。
 
 ### 可选的测试编译诊断
@@ -370,6 +370,12 @@ backportx port --before before.json --after after.json --target target.json \
 3. `fixture-comparison.json` 的 target_compile 记录候选与原版依赖能否直接编译测试及缺失符号。另用冻结的完整测试字节码，在原版、候选上分别运行两次。运行时不加载新版生产库。LINKAGE 表示运行时链接错误，NO_BASELINE 表示缺少可比基线。整条 DIAGNOSTIC_ONLY 路径不能替代任何原始测试，不能用于放行。
 
 
+### 测试依赖的部分恢复与隔离复跑
+
+`fixture-probe/report.json` 中的 `PARTIAL` 表示缺失测试类可独立编译，已核对类名冲突和源码摘要，仅对指定套件提供。未消除的编译错误仍会阻断验收。
+
+若旧版的 control 与 focus 和候选的 focus 都无法编译，旧版 legacy 可执行，且目标已冻结，历史审计可另做生产依赖诊断。用 javac 从上游修改前的 control 调用定位两个旧版套件共同缺失的方法，只允许上游补丁未改动的静态声明与有限的传递依赖。两侧必须能加入同一组成员，保留所有原测试。分别构建，在相同测试字节码下复跑 legacy、control、focus，撤销候选后再核对 focus。结果见 `test-dependencies/report.json`。此处改变了生产环境，结果只用于诊断，不能替代原始基线或放行候选。
+
 ## 测试辅助方法迁移
 
 启用历史审计和本地 Git 历史后，完整测试预检会识别 javac 报告的缺失方法或参数不匹配。适用范围是旧版已有测试类中的静态辅助方法。保持目标测试和断言不变，不要求模型或网络。
@@ -393,7 +399,33 @@ backportx port --before before.json --after after.json --target target.json \
 
 `production.patch` 叠加在原候选上，`combined.patch` 直接对应目标旧版，两者选一。只有 REPLAYED_FOR_REVIEW 表示完成了此项对照。先查看剩余缺失项（suites 下 target_compile 的 missing，存在 projection 时看 projection.missing），以及每套测试的 before、after、changes。新 API 扩大了原变更范围，这份独立补丁始终需要复核，不能覆盖原候选、冻结的契约或最终 accepted 判定。ASM 具备的匹配能力不等于对所有输入的正确性证明。
 
+## 历史构建平台诊断
+
+在历史审计命令上增加 `--historical-platform`。当原模块重建失败时，查看 `platform-replay/report.json`。此诊断针对 Java 6 或 7 字节码，要求参考 JAR 的主清单能唯一识别更高的构建 JDK，且构建版本不高于 8。生产编译器应支持目标版本并提供已锁定的 ct.sym。构建 JDK 只能作为平台 API 的线索，无法从中确定历史 bootclasspath。
+
+工具沿用完整的历史源码和原生产编译器，从 ct.sym 取对应平台的签名，只在独立目录中用 javac 的 -bootclasspath、-source 和 -target 重建。可选 `--build-deps <Maven锁文件>`，只在 javac 缺包、模块内嵌 POM 直接声明、受信任锁文件摘要有效且包来源唯一时补充编译路径。未解析到原始依赖版本时，锁定制品只用于诊断。测试运行路径不增加这些依赖。保留原始失败记录，不改变原始 release 或生产候选。
+
+检查所有普通类及内部类的名称和字节码版本、japicmp 的 API 结果，再以原测试字节码逐项复跑两次，核对旧版的测试身份及结果。REPLAYED 表示三个套件的观察结果可重现，其中可能包含原本就存在的失败。PARTIAL 表示部分套件缺少基线。BLOCKED 表示条件不足或证据不匹配。上述结果均不构成交付许可，也不证明可在原始 Java 6 运行环境中执行。
+
+## 正式组合候选与停止条件
+
+开发版将 `--offline-lifecycle <ASM锁文件>` 与 `--repair` 组合使用时，在原生候选未通过且已获得可复核的本地状态方案后，进入一次 `COMPOSE`。仍需固定 Git 历史、可信测试与覆盖率工具。单独运行状态诊断时不生成该修复轮次。没有状态方案时，普通修复流程保持原状。
+
+1. 只接收本次运行的内存源码。验证源码摘要、历史目标及原生产文件范围。已有回调冲突时，只有经复验的修订源码才参与组合。空委托契约冲突即使进入正式复验，也保留否决权。
+2. 将历史依赖、上游访问器、状态写入、子类委托及读取保护汇成 `composed/candidate.patch`。另将冻结的辅助方法和缺失的测试类输出到 `composed/test-support.patch`。核对旧版测试源码与 Git 版本，辅助代码只加入对应套件的编译输入。测试选择器、断言、测试用例和冻结的基线均保留。
+3. 重新独立编译生产依赖，逐文件撤销。仅在全部依赖具有原验证规则要求的必要性证据时，才可标记 FILE_MINIMAL。仅为测试所需的生产访问器不能据此认定为生产编译依赖。
+4. 将新源码交给与初始候选相同的验收入口，重新运行编译、japicmp、调用绑定、旧版回归、前置依赖回归、历史验收、审计与兼容性条件检查。完整 control 与 focus 再从源码构建并复跑，核对测试身份、跳过状态、辅助方法绑定与字节码。启用 restore_fixtures 的配置可以解析 JUnit Jupiter 的显式外部 MethodSource 字符串，来源须在可信历史测试目录中唯一可定位。
+5. 原门禁、旧版兼容性、前置依赖回归、状态范围、完整测试中任一项有阻断时，保留初始候选。无法比较的旧版测试不会被候选侧新执行的结果代替。组合流程最多尝试一次，跳过原来的重复改写路线。需要人裁决行为契约时标记 REVIEW_CONTRACT，缺少验证证据时标记 REVIEW_EVIDENCE。
+
+首先看 `repair.json` 的 selected 和 stop，再看 `composed/composition.json`、`composed/report.json` 和 `composed/independent/report.json`。只有正式通过并选中时才将两份补丁一起导出到本次任务顶层。子目录存在补丁不代表已经接受。每次任务使用新的输出目录。
+
 ## 状态与生命周期迁移
+
+离线路径在历史审计命令上增加 `--offline-lifecycle <ASM锁文件>`，保留固定 Git 历史、覆盖率工具和受信任的测试配置。与模型选项互斥。此路径复用下述 ASM 分析、编辑、javac、japicmp 和独立回放。状态所属类不在补丁内时，仅在历史 Git 源码与重建模块吻合时纳入。状态写入必须可唯一定位，仅处理正常返回时的单向布尔变更。
+
+本地规划器先保留已有委托，按上游事实迁移状态和读保护。对于可观测的单一旧构造入口，工具用回调客户端核对异常身份、回调次数、重试和最终状态。只有观测到冲突并能拆分新旧入口时才尝试修订。若非空输入恢复但引入空引用回归，还要用三份实现的重复观测验证第二次修订。原有空输入异常与上游要求不一致时保留 HISTORICAL_NULL_CONFLICT。没有观察到冲突也不能推断所有子类兼容。
+
+查看 `lifecycle/report.json` 和 `lifecycle/feedback/report.json`。这个选项会执行额外的本地客户端与测试。Mockito 自附加失败时可用原 classpath 中唯一匹配的 Byte Buddy agent 做独立运行对照。所有变体只供复核，主补丁、冻结条件和交付判定均不变。
 
 在上节的 classpath 命令上增加 `--deepseek-lifecycle /absolute/path/to/classpath.lock.json`，需要 Git 历史、可信验证配置及覆盖率工具。用现有 `backportx resolve` 解析 `org.ow2.asm:asm-analysis:9.8`，保留其传递依赖 asm-tree 和 asm。锁只放分析器路径，运行时仍用原项目的库。普通命令默认不开启此功能。
 
@@ -567,3 +599,11 @@ backportx port --before before.json --after after.json --target target.json \
 - **回滚缺口**。仅限可对齐的已有方法和完整冻结套件，最多 8 个修改方法。恢复全部修改的方法体并核对旧源码摘要，重新编译和重放，再切回候选。要求两轮结果、测试身份和原失败指纹一致。运行时错误重现与断言失败重现分别记录。
 
 查看各次尝试目录下的 completion/result.json、contract-decision.json 和根目录 semantic.json。前置试验还会生成 provenance.json、prerequisite.patch 和可组合时的 composed.patch，均留在 completion/ 内。补充结果只能细化下一步建议，不能提升候选等级、移除已有阻断或替代独立验收。
+
+## 离线行为修订（开发版，可选）
+
+在原有可信验证参数上加 `--repair --offline-feedback`。自动启用历史审计，与模型模式互斥。仅在本地执行已授权的测试。原有 `--repair` 的默认预算不变。
+
+- 如果目标方法与上游一致、重复运行仍有目标失败，限定在两边 javac 都能解析的相同调用路径内，检查至多四条边。只允许一个被多处使用的局部变量在初始化时补上游调用链。其余方法内容必须保持一致，重编译后按顺序核对调用签名。找不到唯一位置就停止。具体路径见 `revision/producer.json`。
+- 如果常规修订引入了可撤销、可复现的共享校验回归，复用原有反馈流程，按调用方顺序取可投影的最长连续抛异常检查前缀。符合条件则执行新检查，其他输入保留旧检查。最多追加一次候选，并保留独立的范围核对、编译、撤销和历史验收。前缀只反映部分输入约束，不能证明所有调用等价。
+- `repair.json` 保留尝试记录。以顶层 `report.json` 的 accepted、historical_acceptance 和 repair.selected 判断是否采纳。拒绝后保留原选择，子目录里的补丁仅供复核。

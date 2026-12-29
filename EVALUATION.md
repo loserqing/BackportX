@@ -2,6 +2,14 @@
 
 BackportX is a review and validation experiment for Java library maintainers. The [case list](samples.csv) contains public upstream commit IDs and observed outcomes, with separate columns for initial attempts and the final development replay. No upstream sources, test binaries, model transcripts or local credentials are distributed here.
 
+## Offline feedback on known maintenance changes
+
+The development snapshot adds two optional local strategies. One follows matching javac call paths to a shared initializer. The other applies a caller's input checks to a shared validation rule after a measured dependency regression.
+
+On Spring `8974da2a5`, a revision passed 10 of 10 focus tests, up from 1 of 10. All four legacy tests stayed green. Eight control results also changed. On Gson `a38b757bc`, a previously failing dependency test recovered. Both targets already passed in the prior revision. Neither candidate met the full delivery criteria.
+
+A separate comparison used three other known regressions from Guava and Commons Lang. With and without `--offline-feedback`, all three stopped at `REVIEW_CONFLICT` before either strategy ran. The patches were identical across modes. These cases show a limit in when repair can run. They provide no estimate of success on unseen changes.
+
 ## Repair-loop replay on five known cases
 
 A later development build (0.1.0a2.dev0) replayed five previously difficult cases. All five stayed in the denominator. Four local drafts and one already passing target yielded **0/5 strict passes**. Only two cases reached DeepSeek. Across four requests the model proposed two edits identical to the draft, then stopped. No distinct proposal reached compilation.

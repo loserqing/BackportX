@@ -6,7 +6,7 @@ import java.util.*;
 import javax.lang.model.element.*;
 import javax.tools.*;
 import javax.lang.model.type.*;
-import java.lang.constant.*;
+import java.util.stream.Collectors;
 
 // Join javac's UTF-16 source coordinates to Tree-sitter's UTF-8 byte offsets.
 public class Calls extends TreePathScanner<Void, Void> {
@@ -41,45 +41,53 @@ public class Calls extends TreePathScanner<Void, Void> {
         var file = root.relativize(Path.of(unit.getSourceFile().toUri())).toString().replace('\\', '/');
         return file + ":" + bytes[(int) offset];
     }
-    ClassDesc descriptor(TypeMirror type) {
+    // Keep the probe runnable on JDK 11, including its --release 6 compiler.
+    String descriptor(TypeMirror type) {
         var erased = task.getTypes().erasure(type);
-        return switch (erased.getKind()) {
-            case ARRAY -> descriptor(((ArrayType) erased).getComponentType()).arrayType();
-            case DECLARED -> ClassDesc.of(task.getElements().getBinaryName(
-                (TypeElement)((DeclaredType) erased).asElement()).toString());
-            case VOID -> ConstantDescs.CD_void;
-            case INT -> ConstantDescs.CD_int;
-            case LONG -> ConstantDescs.CD_long;
-            case BOOLEAN -> ConstantDescs.CD_boolean;
-            case DOUBLE -> ConstantDescs.CD_double;
-            case FLOAT -> ConstantDescs.CD_float;
-            case CHAR -> ConstantDescs.CD_char;
-            case SHORT -> ConstantDescs.CD_short;
-            case BYTE -> ConstantDescs.CD_byte;
-            default -> throw new IllegalArgumentException("Unsupported signature");
-        };
+        switch (erased.getKind()) {
+            case ARRAY: return "[" + descriptor(((ArrayType) erased).getComponentType());
+            case DECLARED:
+                var element = (TypeElement) ((DeclaredType) erased).asElement();
+                return "L" + task.getElements().getBinaryName(element).toString().replace('.', '/') + ";";
+            case VOID: return "V";
+            case INT: return "I";
+            case LONG: return "J";
+            case BOOLEAN: return "Z";
+            case DOUBLE: return "D";
+            case FLOAT: return "F";
+            case CHAR: return "C";
+            case SHORT: return "S";
+            case BYTE: return "B";
+            default: throw new IllegalArgumentException("Unsupported signature");
+        }
     }
     public Void visitMethod(MethodTree node, Void p) {
         var path=getCurrentPath();
-        if (trees.getElement(path) instanceof ExecutableElement e) {
+        var symbol = trees.getElement(path);
+        if (symbol instanceof ExecutableElement) {
+            var e = (ExecutableElement) symbol;
             boolean ctor = e.getKind() == ElementKind.CONSTRUCTOR;
             // Do not guess JVM synthetic parameters of local, inner or enum constructors.
-            if (ctor && (!(e.getEnclosingElement() instanceof TypeElement t) ||
+            if (ctor && !(e.getEnclosingElement() instanceof TypeElement)) return super.visitMethod(node,p);
+            var t = ctor ? (TypeElement) e.getEnclosingElement() : null;
+            if (ctor && (
                     t.getKind() != ElementKind.CLASS ||
                     !(t.getNestingKind() == NestingKind.TOP_LEVEL ||
                       t.getNestingKind() == NestingKind.MEMBER && t.getModifiers().contains(Modifier.STATIC)))) {
                 return super.visitMethod(node,p);
             }
             if (!ctor && e.getKind()!=ElementKind.METHOD) return super.visitMethod(node,p);
-            var args=e.getParameters().stream().map(a->descriptor(a.asType())).toArray(ClassDesc[]::new);
-            var desc=MethodTypeDesc.of(descriptor(e.getReturnType()),args);
-            System.out.println((ctor ? "CTOR\t" : "METHOD\t")+position(path)+"\t"+desc.descriptorString());
+            var args=e.getParameters().stream().map(a->descriptor(a.asType())).collect(Collectors.joining());
+            var desc="("+args+")"+descriptor(e.getReturnType());
+            System.out.println((ctor ? "CTOR\t" : "METHOD\t")+position(path)+"\t"+desc);
         }
         return super.visitMethod(node,p);
     }
     void record() {
         var path = getCurrentPath();
-        if (!(trees.getElement(path) instanceof ExecutableElement e)) return;
+        var symbol = trees.getElement(path);
+        if (!(symbol instanceof ExecutableElement)) return;
+        var e = (ExecutableElement) symbol;
         var location = position(path);
         if (!location.equals("-")) {
             // The end offset distinguishes nested calls that share a receiver.
@@ -94,8 +102,9 @@ public class Calls extends TreePathScanner<Void, Void> {
     void field() {
         if (!fixtures) return;
         var path=getCurrentPath();
-        if (!(trees.getElement(path) instanceof VariableElement e) ||
-            e.getKind()!=ElementKind.FIELD) return;
+        var symbol = trees.getElement(path);
+        if (!(symbol instanceof VariableElement) || symbol.getKind()!=ElementKind.FIELD) return;
+        var e = (VariableElement) symbol;
         var location=position(path);
         long end=trees.getSourcePositions().getEndPosition(path.getCompilationUnit(),path.getLeaf());
         if (end<0 || location.equals("-")) return;
@@ -118,7 +127,7 @@ public class Calls extends TreePathScanner<Void, Void> {
         var root = Path.of(args[2]);
         try (var files=compiler.getStandardFileManager(diagnostics,Locale.ROOT,StandardCharsets.UTF_8);
              var paths=Files.walk(root)) {
-            var inputs=files.getJavaFileObjectsFromPaths(paths.filter(p->p.toString().endsWith(".java")).sorted().toList());
+            var inputs=files.getJavaFileObjectsFromPaths(paths.filter(p->p.toString().endsWith(".java")).sorted().collect(Collectors.toList()));
             var task=(JavacTask)compiler.getTask(null,files,diagnostics,
                 List.of("-proc:none","--release",args[0],"-classpath",args[1],"-sourcepath",args.length>3 ? args[3] : ""),null,inputs);
             var units=task.parse();

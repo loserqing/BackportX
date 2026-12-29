@@ -57,6 +57,24 @@ def native(v, history):
                 independent(d / "retry", v.libs)
                 roots.append(d / "helpers")
             else:
+                # Keep a complete test-only closure even when an unrelated API
+                # still blocks this suite. Never export partial roots to other suites.
+                if entry["helpers"]:
+                    units = sorted((d / "helpers").rglob("*.java"))
+                    removed = missing_symbols(
+                        d / "focus-compile.log"
+                    ) - missing_symbols(d / "retry.log")
+                    if removed.intersection(p.stem for p in units) and not w.compile(
+                        d, "helper-check", units, d / "checked", v.libs, True
+                    ):
+                        independent(d / "checked", v.libs)
+                        v.native_helpers[tuple(files)] = {p: sha(p) for p in units}
+                        entry.update(
+                            status="PARTIAL",
+                            resolved=sorted(
+                                removed.intersection(p.stem for p in units)
+                            ),
+                        )
                 names = methods.missing(
                     d / ("retry.log" if entry["helpers"] else "focus-compile.log")
                 )

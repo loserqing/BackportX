@@ -71,6 +71,35 @@ class TestLifecycle(unittest.TestCase):
         task = prepare(ROW, self.flow, self.old, self.up)
         return compose({**self.plan, **overrides}, task, ROW, self.old, self.up)
 
+    def test_local_planner_preserves_proven_timing(self):
+        from backportx.lifecycle import local_plan
+
+        task = prepare(ROW, self.flow, self.old, self.up)
+        self.assertEqual(local_plan(task), self.plan)
+        task["overrides"][SUB]["previous"]["super_calls"] = 2
+        with self.assertRaisesRegex(ValueError, "unsupported delegation"):
+            local_plan(task)
+        task["candidates"]["other"] = {}
+        with self.assertRaisesRegex(ValueError, "ambiguous writer"):
+            local_plan(task)
+
+    def test_external_state_owner_needs_matching_historical_source(self):
+        from types import SimpleNamespace
+        from backportx.lifecycle import state_owner
+
+        path = "src/main/java/demo/Session.java"
+        history = SimpleNamespace(
+            old="old", paths={"old": {path}}, find=lambda o: path, read=lambda *a: BASE
+        )
+        inputs = {"A.java": "class A {}"}
+        self.assertEqual(
+            state_owner(history, OWNER, inputs, {"demo/Session.java": BASE}),
+            {path: BASE},
+        )
+        with self.assertRaisesRegex(ValueError, "owner drift"):
+            state_owner(history, OWNER, inputs, {"demo/Session.java": UP})
+        self.assertEqual(state_owner(history, OWNER, {path: BASE}, {}), {})
+
     def test_exact_edits(self):
         s = self.build()
         self.assertEqual(parts(s.members[WRITE].body), "{persist();finished=true;}")

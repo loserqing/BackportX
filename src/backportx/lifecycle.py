@@ -214,6 +214,44 @@ def prepare(row, observed, base, up):
     )
 
 
+def state_owner(history, owner, sources, rebuilt):
+    """Allow a state owner outside the initial diff only from the exact old module."""
+    if owner in Snapshot(sources).classes:
+        return {}
+    path = history.find(owner)
+    require(
+        path and path in history.paths[history.old] and path not in sources,
+        "unmatched state owner",
+    )
+    prior = history.read(history.old, path)
+    require(
+        rebuilt.get(owner.replace(".", "/") + ".java") == prior
+        and owner in Snapshot({path: prior}).classes,
+        "state owner drift",
+    )
+    return {path: prior}
+
+
+def local_plan(task):
+    """Lower a proven, single normal-return write to the existing edit grammar."""
+    require(len(task["candidates"]) == 1, "ambiguous writer")
+    routes = {}
+    for key, info in task["overrides"].items():
+        prior = info["previous"]["super_calls"]
+        require(
+            prior in (0, 1) and info["desired"]["super_calls"] == 1,
+            "unsupported delegation",
+        )
+        routes[key] = "keep" if prior else "delegate"
+    return dict(
+        action="migrate",
+        writer=next(iter(task["candidates"])),
+        when="normal_return",
+        overrides=routes,
+        readers=dict.fromkeys(task["readers"], "guard"),
+    )
+
+
 def compose(plan, task, row, base, up):
     require(
         isinstance(plan, dict)
@@ -384,6 +422,10 @@ def validate(v, root, old, proposed, report, tools, frozen, history, target, dat
         entry["fresh"] = dict(kind=kind, summary=summary(fresh), same=fresh == prior)
         require(fresh == prior, "recompilation changed outcomes")
     require(sha(jar) == data["artifact"], "lifecycle artifact changed")
+    if hasattr(v, "local_drafts"):
+        # Pass immutable source identities to the repair stage, never a verdict or JVM.
+        data["source_id"] = proposed.id
+        v.local_drafts[proposed.id] = (old, proposed)
 
 
 def evaluate(v, history, target, candidate, report, tools, lock, model, frozen):
@@ -393,6 +435,8 @@ def evaluate(v, history, target, candidate, report, tools, lock, model, frozen):
     ]
     if not gaps:
         return
+    if model is None:
+        v.local_drafts = {}
     root = v.root / "lifecycle"
     root.mkdir()
     data = dict(
@@ -420,6 +464,16 @@ def evaluate(v, history, target, candidate, report, tools, lock, model, frozen):
             not (extras.keys() & candidate.sources.keys()),
             "overlapping production changes",
         )
+        if model is None and row["owner"] not in candidate.classes:
+            from .history import source_map
+
+            worker = v.reconstruction[0]
+            units, _ = source_map(worker.cfg["rebuild"])
+            added = state_owner(
+                history, row["owner"], {**candidate.sources, **extras}, units
+            )
+            data["additional_state_owners"] = sorted(added)
+            extras.update(added)
         base = Snapshot({**candidate.sources, **extras})
         old = Snapshot(
             {**{p: history.read(history.old, p) for p in extras}, **target.sources}
@@ -448,10 +502,13 @@ def evaluate(v, history, target, candidate, report, tools, lock, model, frozen):
                 data["feedback"] = dict(
                     status="UNAVAILABLE", accepted=False, reason=str(exc)[:200]
                 )
-        key = data["request"] = digest([SYSTEM, task])
+        key = data["request"] = digest([SYSTEM if model is not None else "local", task])
         save(root / "task.json", task)
         cache = v.lifecycle_cache
-        if key not in cache:
+        if model is None:
+            data["planner"] = "local"
+            plan = local_plan(task)
+        elif key not in cache:
             cache[key] = None
             client = DeepSeek(model)
             try:
@@ -460,7 +517,8 @@ def evaluate(v, history, target, candidate, report, tools, lock, model, frozen):
                 data.update(model_calls=client.calls, receipts=client.receipts)
         else:
             data["reused"] = True
-        plan = cache[key]
+        if model is not None:
+            plan = cache[key]
         data["response"] = digest(plan)
         proposed = compose(plan, task, row, base, up)
         data["already_delegating"] = [

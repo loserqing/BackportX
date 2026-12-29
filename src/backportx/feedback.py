@@ -364,20 +364,40 @@ def compare(previous, current, prior, latest):
     return result
 
 
+def local_condition(base, draft, keys, record):
+    """Use the longest contiguous prefix of supported rejection guards, in caller order."""
+    options = prefixes(base, draft, keys, record)
+    choice = None
+    for key in options:
+        facts = record["option_evidence"][key]
+        if not facts or facts[-1]["terminal"] != "throw_statement":
+            break
+        choice = key
+    require(choice, "no rejection prefix before a normal return")
+    record.update(choice=choice, policy="longest_rejection_prefix")
+    return options[choice]
+
+
 def retry(client, report, v, history, base, draft, post, metadata, verify, trace):
     keys = conflict(report)
     rec = trace["feedback"] = dict(status="NOT_ROUTED", calls=0)
     if not keys:
         return None
 
-    start = client.calls
-    n = len(client.receipts)
-    rec.update(status="PROPOSING", model=client.model)
+    if client is not None:
+        start = client.calls
+        n = len(client.receipts)
+        rec["model"] = client.model
+    rec.update(status="PROPOSING")
     runner = copy.copy(v)
     runner.root = v.root.parent / "feedback"
     new = runner.root
     try:
-        condition = propose(client, report, base, draft, keys, rec)
+        condition = (
+            propose(client, report, base, draft, keys, rec)
+            if client is not None
+            else local_condition(base, draft, keys, rec)
+        )
         rec.update(status="CHECKING", member=keys[0])
         (new / "acceptance").mkdir(parents=True)
         shutil.copyfile(
@@ -390,7 +410,8 @@ def retry(client, report, v, history, base, draft, post, metadata, verify, trace
         rec["reason"] = str(exc)[:180]
         return None
     finally:
-        rec.update(calls=client.calls - start, receipts=client.receipts[n:])
+        if client is not None:
+            rec.update(calls=client.calls - start, receipts=client.receipts[n:])
     return verify_refinement(
         report, v, runner, h, base, revised, metadata, verify, trace, rec
     )

@@ -1,6 +1,7 @@
 """Compile small fixtures against installed tools without network access."""
 
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -42,6 +43,53 @@ class ToolchainTests(unittest.TestCase):
         _, _, plan = generate(pre, post, old, bindings=info["calls"])
         self.assertEqual(plan["inferred"], ["A#pick(long)"])
         self.assertEqual(plan["prerequisite_edges"][0]["evidence"], "javac declaration")
+
+    def test_no_launcher_cannot_certify_bindings(self):
+        info = call_bindings(
+            self.root / "probe",
+            Snapshot({"C.java": "class C {}"}),
+            "6",
+            [],
+            lambda *args: (0, ""),
+            jdk() / "java",
+            self.root / "javac",
+        )
+        self.assertEqual(info["status"], "COMPILED_WITHOUT_BINDINGS")
+        self.assertNotIn("calls", info)
+
+    def test_erased_jvm_descriptor(self):
+        info = self.bind(
+            {
+                "C.java": "class C<T> { static class Inner {} Inner[] m(T x, int... a){return null;} }"
+            }
+        )
+        self.assertIn("(Ljava/lang/Object;[I)[LC$Inner;", info["methods"].values())
+
+    @unittest.skipUnless(os.environ.get("BACKPORTX_TEST_JDK11"), "needs a JDK 11 home")
+    def test_release_six_overload_drift(self):
+        from backportx.intent import compare_bindings
+
+        compiler = Path(os.environ["BACKPORTX_TEST_JDK11"]) / "bin/javac"
+
+        def check(label, extra):
+            s = Snapshot(
+                {
+                    "C.java": "class C { /* 中文 */ void m(){ pick(null); } void pick(Object x){} "
+                    + extra
+                    + " }"
+                }
+            )
+            return s, call_bindings(
+                self.root / label, s, "6", [], command, jdk() / "java", compiler
+            )
+
+        a, old = check("old", "")
+        b, new = check("new", "void pick(String x){}")
+        self.assertGreater(compare_bindings(a, a, old, old)["checked"], 0)
+        self.assertEqual(compare_bindings(a, b, old, new)["status"], "BINDING_DRIFT")
+        _, bad = check("invalid", "void f(){ missing(); }")
+        self.assertEqual(bad["status"], "UNRESOLVED")
+        self.assertNotIn("calls", bad)
 
     def test_no_partial_bindings(self):
         info = self.bind({"A.java": "class A {void use(){System.gc(); missing();}}"})

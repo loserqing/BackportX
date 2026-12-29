@@ -82,6 +82,62 @@ def assess(post, contract, compiler, base, prerequisites, pre=None):
     )
 
 
+def method_sources(text, roots):
+    """javac cannot see JUnit Jupiter external method sources named by literals."""
+    from .model import Snapshot, parts
+
+    if "MethodSource" not in text:
+        return set()
+    unit = Snapshot({"Fixture.java": text}).files["Fixture.java"]
+    fq = "org.junit.jupiter.params.provider.MethodSource"
+    allowed = {fq}
+    if set(unit["imports"]) & {
+        "import " + fq + ";",
+        "import org.junit.jupiter.params.provider.*;",
+    }:
+        allowed.add("MethodSource")
+    found = set()
+    for node in walk(unit["root"]):
+        if (
+            node.type != "annotation"
+            or txt(node.child_by_field_name("name")) not in allowed
+        ):
+            continue
+        args = node.child_by_field_name("arguments")
+        for value in args.named_children:
+            if value.type == "element_value_pair":
+                if parts(value.child_by_field_name("key")) != "value":
+                    continue
+                value = value.child_by_field_name("value")
+            entries = (
+                value.named_children
+                if value.type == "element_value_array_initializer"
+                else [value]
+            )
+            for entry in entries:
+                if entry.type != "string_literal":
+                    continue
+                match = re.fullmatch(
+                    r'"([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+)#[A-Za-z_$][\w$]*(?:\([^"]*\))?"',
+                    txt(entry),
+                )
+                if not match:
+                    continue
+                owner = match[1].split("$", 1)[0]
+                rel = Path(owner.replace(".", "/") + ".java")
+                paths = {
+                    r / rel
+                    for r in roots
+                    if (r / rel).is_file() and (r / rel).resolve() == r / rel
+                }
+                if len(paths) == 1:
+                    path = paths.pop()
+                    unit_src = Snapshot({rel.as_posix(): path.read_text()})
+                    if owner in unit_src.classes:
+                        found.add(path)
+    return found
+
+
 def restore(folder, roots, files, names):
     """Restore explicit file fixtures using only the supplied historical test roots."""
     extra = set()
@@ -89,6 +145,7 @@ def restore(folder, roots, files, names):
     roots = [p.resolve() for p in roots if p.is_dir()]
     for f, cls in zip(files, names):
         text = f.read_text()
+        extra.update(method_sources(text, roots))
         prefix = Path(*cls.split(".")[:-1])
         for literal in re.findall(r'"([\w$./-]+)\.class"', text):
             rel = Path(literal + ".java")

@@ -4,7 +4,7 @@ Use `port --assess-only --verify env.json --trust-tests` with the usual source a
 
 For trusted sources, add `--semantic-assessment --target-coverage tools/evidence.json` to replay selected tests on the upstream before, upstream after and legacy implementations. These observations never authorize delivery.
 
-Alpha release 0.1.0a2 · [Historical single-module rebuilds and test controls (Chinese)](HISTORY.md). The evaluation table describes the earlier alpha.
+Development snapshot 0.1.0a3.dev0 · [Historical single-module rebuilds and test controls (Chinese)](HISTORY.md). The evaluation table describes the earlier alpha.
 
 **A Java backport assistant for maintainers of older release branches.** Generate a reviewable patch from an upstream change, preserve local declarations and run the result against old binaries and independent JUnit suites.
 
@@ -130,6 +130,18 @@ Omitting both target settings, or specifying `"release":"auto"`, infers a single
 With `--deepseek`, a verified run may send one corrective request with the previous draft, production diagnostic codes and symbol names. Tests remain independent. See the [tool setup](HISTORY.md#可选工具安装) for optional `--refactorings` and `--evidence` manifests. Both load trusted local tools. PIT requires loopback communication. Coverage and mutation diagnostics never promote a verdict.
 
 The verifier can discover missing legacy suites under configured test roots and compare javac bindings for unchanged calls. Review `BINDING_REVIEW`, `SEMANTIC_REVIEW` and API compatibility flags before delivery. Explicit model opt-in can include excerpts from linked production methods. Optional ECJ 3.39.0 diagnostics use the configured `test_compiler` JAR to investigate uncompilable suites. Partial test runs may contain compiler-generated error stubs and never promote a candidate. See [migration and test diagnostics](HISTORY.md#跨版本语义与测试适配).
+
+### Offline repair and diagnostics
+
+These options require reviewed local inputs and enable historical auditing. Supply `--verify environment.json --trust-tests --target-coverage tools/evidence.json` alongside the normal source and output arguments. Use a fresh output directory for each run.
+
+| Option | When to use it | What to inspect |
+| --- | --- | --- |
+| `--repair --offline-feedback` | A target still fails after the main change, or a revision introduced an isolated regression in a shared guard. | `revision/producer.json` records a matched downstream call path when available. The `feedback` entry in `repair.json` records any guard refinement. |
+| `--offline-lifecycle ASM_LOCK` | Diagnose state and callback changes with pinned Git history and a trusted ASM lock. Add `--repair` to verify at most one eligible combined candidate. | Review the production diff and the separate test support diff in `composed/` when generated. |
+| `--historical-platform` | Diagnose a failed legacy module rebuild for Java 6 or 7. Optionally supply `--build-deps MAVEN_LOCK` for pinned compile dependencies. | `platform-replay/report.json` records diagnostic evidence only. |
+
+Offline feedback uses javac bindings to locate a unique shared initializer along matching call paths. It can also try one caller-derived guard condition after a reproducible dependency regression. A direct conflict between old and new expectations can stop repair before either strategy runs. Always check `accepted` and `repair.selected` in the top-level report. A candidate in a subdirectory may have been rejected.
 
 ### Optional DeepSeek agent
 

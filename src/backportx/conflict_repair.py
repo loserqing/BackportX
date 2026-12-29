@@ -268,8 +268,41 @@ def deadline(seconds=90):
         signal.signal(signal.SIGALRM, prior)
 
 
+def local_revision(message, system):
+    """Separate measured legacy dispatch from new entry points. No guessed paths."""
+    if system == NULL_SYSTEM:
+        observed = message["null_observations"]
+        require(
+            message["non_null_conflicts_remaining"] == 0
+            and observed["revision"] == ["null_dereference false"] * 2
+            and observed["first"] == ["normal true"] * 2,
+            "absence policy not evidenced",
+        )
+        return dict(when_absent="parent", review=True)
+    routes = message["constructors"]
+    require(
+        system == SYSTEM
+        and message["differences"]
+        and [k for k, entry in routes.items() if entry["historical"]]
+        == [message["observed_constructor"]],
+        "ambiguous historical entry",
+    )
+    return dict(
+        action="revise",
+        commit="normal_return",
+        routes={
+            k: "direct" if entry["historical"] else "parent"
+            for k, entry in routes.items()
+        },
+    )
+
+
 def propose(v, message, model, data, system=SYSTEM):
     key = data["request"] = digest([system, message])
+    if model is None:
+        result = local_revision(message, system)
+        data.update(planner="local", response=digest(result))
+        return result
     cache = v.lifecycle_cache
     if key not in cache:
         cache[key] = None

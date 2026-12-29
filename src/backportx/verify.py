@@ -221,6 +221,9 @@ class Verifier:
         self.compiler = compiler_for(self.bin, self.cfg, release)
         self.cfg["production"].append(self.compiler)
         if self.compiler.parent != self.bin.resolve():
+            launcher = self.compiler.resolve().with_name("java")
+            if launcher.is_file():
+                self.cfg["production"].append(launcher)
             # Record the actual platform signature database when it is present.
             platform = self.compiler.parent.parent / "lib/ct.sym"
             if platform.is_file():

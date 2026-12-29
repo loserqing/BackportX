@@ -140,6 +140,25 @@ class Repair(unittest.TestCase):
         )
         return {k: parts(m.body) for k, m in result.members.items() if m.body}, marker
 
+    def test_local_decisions_require_unambiguous_observations(self):
+        self.assertEqual(repair.propose(None, self.message, None, {}), PLAN)
+        self.message["constructors"][NEW]["historical"] = True
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            repair.propose(None, self.message, None, {})
+        msg = dict(
+            non_null_conflicts_remaining=0,
+            null_observations=dict(
+                first=["normal true"] * 2, revision=["null_dereference false"] * 2
+            ),
+        )
+        self.assertEqual(
+            repair.propose(None, msg, None, {}, repair.NULL_SYSTEM),
+            {"when_absent": "parent", "review": True},
+        )
+        msg["null_observations"]["first"].pop()
+        with self.assertRaisesRegex(ValueError, "not evidenced"):
+            repair.propose(None, msg, None, {}, repair.NULL_SYSTEM)
+
     def test_single_commit_after_success(self):
         bodies, marker = self.apply(PLAN)
         self.assertEqual(bodies[WRITE], "{perform();" + marker + "();}")

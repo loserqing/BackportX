@@ -171,7 +171,11 @@ def evaluate_attempt(
             verifier, result, target, candidate, args.target_coverage, history
         )
         result["historical_audit"] = audit
-        if history and result.get("compiled"):
+        if (
+            history
+            and result.get("compiled")
+            and not getattr(verifier, "composed", False)
+        ):
             from . import fixture_recovery
 
             fixture_recovery.evaluate(verifier, result)
@@ -180,7 +184,8 @@ def evaluate_attempt(
             api_migration.evaluate(
                 verifier, history, target, candidate, result, args.target_coverage
             )
-            if getattr(args, "deepseek_lifecycle", None):
+            local = getattr(args, "offline_lifecycle", None)
+            if local or getattr(args, "deepseek_lifecycle", None):
                 from . import lifecycle
 
                 lifecycle.evaluate(
@@ -190,8 +195,8 @@ def evaluate_attempt(
                     candidate,
                     result,
                     args.target_coverage,
-                    args.deepseek_lifecycle.resolve(),
-                    args.model,
+                    (local or args.deepseek_lifecycle).resolve(),
+                    None if local else args.model,
                     acceptance_lock,
                 )
         if migrated:
@@ -224,7 +229,7 @@ def main(argv=None):
         prog="backportx",
         description="Review Java backports without modifying a checkout.",
     )
-    parser.add_argument("--version", action="version", version="%(prog)s 0.1.0a2")
+    parser.add_argument("--version", action="version", version="%(prog)s 0.1.0a3.dev0")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("doctor", help="check local Git and JDK")
     resolver = sub.add_parser(
@@ -352,6 +357,11 @@ def main(argv=None):
         action="store_true",
         help="rebuild the local reference module and compare trusted historical suites, implies --historical-acceptance",
     )
+    model_mode.add_argument(
+        "--offline-feedback",
+        action="store_true",
+        help="with --repair, enable a bounded downstream producer transfer and at most one verified guard refinement without a model",
+    )
     port.add_argument(
         "--deepseek-feedback",
         action="store_true",
@@ -361,6 +371,23 @@ def main(argv=None):
         "--deepseek-strategies",
         action="store_true",
         help="with --deepseek-repair, let DeepSeek compose up to three compiler-bounded alternatives and verify each independently",
+    )
+    port.add_argument(
+        "--historical-platform",
+        action="store_true",
+        help="Diagnose failed legacy module rebuilds using the archived build JDK API and the original bytecode target. Review only.",
+    )
+    port.add_argument(
+        "--build-deps",
+        type=Path,
+        metavar="MAVEN_LOCK",
+        help="Optional trusted Maven lock for missing historical compile-only dependencies.",
+    )
+    port.add_argument(
+        "--offline-lifecycle",
+        type=Path,
+        metavar="ASM_LOCK",
+        help="Derive and independently replay bounded lifecycle variants locally. Includes callback traces and diagnostic test runtime checks. Requires --history. With --repair, independently verify one composed candidate.",
     )
     port.add_argument(
         "--deepseek-lifecycle",
@@ -374,6 +401,12 @@ def main(argv=None):
         help="With --deepseek-lifecycle: trace trusted classes, allow the existing classpath Byte Buddy agent on Mockito self-attach errors and send measured production differences for a bounded correction and at most one follow-up for a verified null regression.",
     )
     args = parser.parse_args(argv)
+    if getattr(args, "historical_platform", False):
+        args.historical_audit = True
+    if getattr(args, "build_deps", None) and not getattr(
+        args, "historical_platform", False
+    ):
+        parser.error("--build-deps requires --historical-platform")
     if getattr(args, "assess_only", False) or getattr(
         args, "semantic_assessment", False
     ):
@@ -383,11 +416,15 @@ def main(argv=None):
         args.repair = True
         if args.model == "deepseek-v4-pro":
             args.model = "gpt-6.3-astra"
-    if getattr(args, "deepseek_lifecycle", None):
+    if getattr(args, "offline_lifecycle", None) or getattr(
+        args, "deepseek_lifecycle", None
+    ):
         args.historical_audit = True
     if getattr(args, "deepseek_strategies", False):
         args.deepseek_feedback = True
-    if getattr(args, "deepseek_feedback", False):
+    if getattr(args, "deepseek_feedback", False) or getattr(
+        args, "offline_feedback", False
+    ):
         args.historical_audit = True
     if getattr(args, "historical_audit", False):
         args.historical_acceptance = True
@@ -516,6 +553,16 @@ def main(argv=None):
             "--isolate-targets requires verification",
         )
         require(
+            not args.offline_feedback
+            or (
+                args.repair
+                and not args.deepseek_repair
+                and not args.deepseek_lifecycle
+                and not args.deepseek_conflicts
+            ),
+            "--offline-feedback needs --repair without model options",
+        )
+        require(
             not args.deepseek_feedback or args.deepseek_repair,
             "--deepseek-feedback requires --deepseek-repair",
         )
@@ -523,9 +570,19 @@ def main(argv=None):
             not args.deepseek_conflicts or args.deepseek_lifecycle,
             "--deepseek-conflicts requires --deepseek-lifecycle",
         )
-        if args.deepseek_lifecycle:
+        if args.offline_lifecycle:
             require(
-                args.history and args.deepseek_lifecycle.is_file(),
+                not args.assess_only
+                and not args.gpt_agent
+                and not any(
+                    val for k, val in vars(args).items() if k.startswith("deepseek")
+                ),
+                "--offline-lifecycle cannot be combined with model options or --assess-only",
+            )
+        if args.deepseek_lifecycle or args.offline_lifecycle:
+            require(
+                args.history
+                and (args.offline_lifecycle or args.deepseek_lifecycle).is_file(),
                 "state migration requires history and ASM lock",
             )
         if args.historical_audit:
@@ -642,9 +699,11 @@ def main(argv=None):
                 from . import fixture_recovery
 
                 fixture_recovery.native(verifier, history)
-            if args.deepseek_lifecycle:
+            if args.deepseek_lifecycle or args.offline_lifecycle:
                 verifier.lifecycle_cache = {}
-                verifier.conflict_feedback = args.deepseek_conflicts
+                verifier.conflict_feedback = bool(
+                    args.offline_lifecycle or args.deepseek_conflicts
+                )
             baseline = verifier.prepare()
             if args.historical_acceptance:
                 from . import acceptance
@@ -872,6 +931,20 @@ def main(argv=None):
                 acceptance_lock,
                 evidence,
             )
+            if args.historical_platform:
+                from . import historical_platform
+
+                extra = historical_platform.diagnose(runner, original, args.build_deps)
+                if extra:
+                    evaluated["platform_replay"] = extra
+                    save(folder / "report.json", evaluated)
+            if args.historical_audit:
+                from .test_dependencies import diagnose
+
+                diagnostic = diagnose(runner, evaluated, pre, post, original, draft)
+                if diagnostic:
+                    evaluated["test_dependencies"] = diagnostic
+                    save(folder / "report.json", evaluated)
             if args.complete_evidence and evidence:
                 from .proof_completion import complete
 
@@ -922,6 +995,7 @@ def main(argv=None):
                     verify_attempt,
                     planner,
                     feedback=args.deepseek_feedback,
+                    offline_feedback=args.offline_feedback,
                     strategies=args.deepseek_strategies,
                     agent_owns_behavior=integrated and not args.deepseek_feedback,
                 )
@@ -1001,6 +1075,13 @@ def main(argv=None):
                 "contract.json",
             ):
                 shutil.copyfile(folder / artifact, output / artifact)
+            if trace["selected"] == "composed":
+                support_patch = folder / "test-support.patch"
+                require(
+                    digest(support_patch) == trace["composition"]["support"]["sha256"],
+                    "test support drift",
+                )
+                shutil.copyfile(support_patch, output / "test-support.patch")
             save(output / "repair.json", trace)
             save(output / "report.json", result)
         if assessment:

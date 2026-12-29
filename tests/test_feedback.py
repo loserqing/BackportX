@@ -285,3 +285,36 @@ class FeedbackTests(unittest.TestCase):
                 client = Mock()
                 client.request.return_value = response
                 propose(client, sample(), *programs(), {})
+
+
+class LocalFeedbackTests(unittest.TestCase):
+    def test_caller_prefix(self):
+        from backportx.feedback import local_condition
+
+        base, draft, keys = programs()
+        rec = {}
+        expr = local_condition(base, draft, keys, rec)
+        self.assertEqual(rec["policy"], "longest_rejection_prefix")
+        self.assertIn("a.length != b.length", expr)
+        self.assertNotIn("bad(", expr)
+
+    def test_normal_exit_is_not_a_rejection(self):
+        from backportx.feedback import local_condition
+
+        base, draft, keys = programs()
+        draft = Snapshot(
+            {
+                "Buffer.java": draft.sources["Buffer.java"].replace(
+                    "throw new IllegalArgumentException();", "return;"
+                )
+            }
+        )
+        with self.assertRaisesRegex(ValueError, "no rejection prefix"):
+            local_condition(base, draft, keys, {})
+
+    def test_no_observed_regression_no_offline_retry(self):
+        trace = {}
+        self.assertIsNone(
+            retry(None, {}, None, None, None, None, None, None, None, trace)
+        )
+        self.assertEqual(trace["feedback"], {"status": "NOT_ROUTED", "calls": 0})

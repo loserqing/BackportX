@@ -68,6 +68,8 @@ backportx port --before upstream-before --after upstream-after \
 
 Use `--trust-tests` only with reviewed inputs in an isolated workspace. The CLI has no built-in OS sandbox. Keep reports private and run the project's complete CI before merging. [Execution and data handling](SECURITY.md)
 
+For a local repair attempt with frozen tests, see [offline repair and diagnostics](REFERENCE.md#offline-repair-and-diagnostics). The CLI can stop for review when a fix breaks an existing caller.
+
 ## Architecture
 
 ![Java backport workflow from source snapshots through independent verification, bounded repair and review](docs/architecture.png)

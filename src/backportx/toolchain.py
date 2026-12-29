@@ -68,8 +68,8 @@ def call_bindings(
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_bytes(text.encode())
     if compiler and compiler.resolve() != java.with_name("javac").resolve():
-        # A different toolchain may not run the host JDK's compiler API helper.
-        # Run its own compiler for exact target diagnostics. Never invent bindings.
+        # Preserve native diagnostics and collect symbols in the very same JDK.
+        # The host compiler might lack the target release or resolve different APIs.
         classes = folder / "check"
         classes.mkdir()
         rc, log = run(
@@ -98,13 +98,17 @@ def call_bindings(
             if "compiler.err." in line:
                 key = line.split("compiler.err.", 1)[1].split(":")[0]
                 errors.append("ERROR\t-\tcompiler.err." + key + "\t" + line)
-        return dict(
-            status="UNRESOLVED" if rc else "COMPILED_WITHOUT_BINDINGS",
-            errors=errors[:30],
-        )
+        if rc:
+            return dict(status="UNRESOLVED", errors=errors[:30])
+        java = compiler.resolve().with_name("java")
+        if not java.is_file() or not os.access(java, os.X_OK):
+            return dict(status="COMPILED_WITHOUT_BINDINGS", errors=[])
+        probe_log = "bindings"
+    else:
+        probe_log = "javac"
     rc, log = run(
         folder,
-        "javac",
+        probe_log,
         [
             java,
             "-Xmx512m",
