@@ -1,49 +1,58 @@
 # BackportX 中文使用说明
 
+BackportX 帮助维护旧版 Java 分支。提供上游修改前、修改后和目标旧版三份源码，得到候选补丁。再提供旧版二进制和测试，就能看到上游改动是否生效、旧版调用方是否受影响。源目录保持不变，默认不调用模型。
+
+[真实项目教程](docs/gson.zh-CN.md) · [English](README.md) · [架构图](docs/architecture.svg) · [评估记录](EVALUATION.md)
+
+## 安装与试用
+
+以下命令适用于当前开发版源码，旧版 Alpha 请使用对应发行说明。需要 macOS 或 Linux、Python 3.11 以上、Git 和 JDK 17。先检查版本。若默认 Python 过旧，请改用 `python3.11 -m venv .venv`。在仓库根目录执行。
+
+```sh
+python3 --version
+javac -version
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install .
+backportx setup --download
+backportx doctor --verify
+```
+
+setup 从 Maven Central 下载并校验 japicmp 和 JUnit Console。离线环境把校验过的 `japicmp.jar` 和 `junit.jar` 放在同一目录，改用 `backportx setup --from-dir /path/to/jars`。单独生成草稿无需安装这些 JAR。
+
+先审阅[演示代码](examples/demo.py)。以下命令会以当前用户权限编译并运行 Java 测试。
+
+```sh
+python examples/demo.py
+backportx show out/demo/conflict
+```
+
+三种结果依次是修复通过、旧版行为冲突、目标原本已经通过。第二例中，负数用来表示方向，改成零会破坏旧调用方。再次运行请给演示命令加 `--out out/second`。接下来可以跟着 [Gson 时区修复教程](docs/gson.zh-CN.md) 做一次真实回移。
+
+## 接入自己的项目
+
+在独立工作目录中，指定三个 Maven 或 Gradle 模块根目录。请先编译旧版。工具可识别 `target/classes` 或 `build/classes/java/main`。当上游只有一个变更测试文件且三个版本都能对应时，会自动选择三组测试。
+
+```sh
+backportx init --before ../upstream-before --after ../upstream-after --target ../maintenance
+backportx doctor --verify environment.json
+```
+
+- 使用旧版 JAR 时加 `--classes old.jar`。可重复传入 `--dependency 路径`，或用 `--classpath-file cp.txt` 导入一行以冒号分隔的路径。
+- 多个测试文件时分别指定 `--focus`（上游修改后）、`--control`（上游修改前）、`--legacy`（维护分支）。每项均可重复。仅选择的测试参与验证。
+- init 生成配置并打印下一条命令，不编译或运行项目。先检查路径和代码，再决定是否允许执行。仅对可信输入使用 `--trust-tests`，工具没有内置系统沙箱。
+- 给 port 加 `--summary` 可查看人类可读摘要，`backportx show 输出目录` 可复看报告。默认 JSON、退出码和验收标准不变。
+- 历史验收需先运行 `backportx setup --download --coverage`，再给 init 加 `--historical-acceptance`。本地生成的 JaCoCo 清单可供 `--target-coverage` 使用。额外的 PIT 变异测试按[可选工具安装](HISTORY.md#可选工具安装)另行配置。
+
+## 高级用法
+
 可用 `port --assess-only --verify env.json --trust-tests` 配合源码参数单独做[补丁适用性预检](HISTORY.md#补丁适用性与继承测试)。它不会调用模型，也不会把旧版已有的通过记录计入修复成功。
 
 配合 `--semantic-assessment --target-coverage tools/evidence.json` 可对受信任源码执行[三版本语义预检](HISTORY.md#三版本语义预检)。
 
-开发版 0.1.0a3.dev0 · [单模块历史构建、对照测试和版本迁移](HISTORY.md)。原评估表对应上一版。
-
-BackportX 帮助维护旧版 Java 分支。给出上游修改前、修改后和旧版本三份生产源码，生成待审查的差异文件。默认在本机处理，源码目录保持不变。
-
 使用可信验证配置和覆盖率清单时，可加 `--repair --offline-feedback` 尝试[离线行为修订](HISTORY.md#离线行为修订开发版可选)。若新旧测试对同一输入的要求冲突，工具可能直接停止并交由维护者判断。
 
 联合修复沿用 `--repair --deepseek-agent`。初稿存在可定位的行为差异时，DeepSeek 可查询生产符号和调用关系、提出修改或停止。联合路径默认附带结构化反馈，最多四次请求、两份提案。缺失的回滚证据仍会阻止交付。详见[联合语义修复](HISTORY.md#联合语义修复)。
-
-[English](README.md) · [英文架构图](docs/architecture.svg) · [评估结果](EVALUATION.md)
-
-## 安装与试用
-
-建议在 macOS 或 Linux 上使用 Python 3.11 以上版本、Git 和 JDK 17。在仓库根目录运行以下命令。
-
-```sh
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install .
-python tools/install_japicmp.py
-backportx doctor
-backportx port --before examples/before --after examples/after \
-  --target examples/target --out out/draft
-cat out/draft/candidate.patch
-```
-
-生成候选补丁可跳过 japicmp。执行 `--verify` 需要 JDK 17+ 和指定版本的 japicmp。安装脚本从 Maven Central 下载并校验 SHA-256。离线安装时，改用 `python tools/install_japicmp.py /路径/japicmp-0.23.1-jar-with-dependencies.jar`，或通过环境变量 `BACKPORTX_JAPICMP` 指定该文件。
-
-如已有 Maven 本地仓库，可用 `backportx resolve` 锁定运行依赖。具体命令、部署 JVM 版本设置和验证范围见[历史构建协议](HISTORY.md#工具链与交付检查)。
-
-示例会修正区间终点小于起点时的返回值，并保留旧版本独有的重载方法。每次执行请指定新的输出目录。输出包含候选补丁、变更计划和判定报告。
-
-运行 `python examples/demo.py --download` 可下载并校验 JUnit Console 1.11.4，复现[三种判定](examples/README.md)。第一例修复通过，第二例破坏旧行为，第三例在修改前就满足目标测试。演示程序按预期结束时，只有第一例被验收。可用 `--junit junit.jar` 代替 `--download` 读取本地文件。
-
-如已有 JUnit Platform Console standalone 1.11.4，也可以单独运行基础用例。
-
-```sh
-python examples/test_run.py /path/to/junit-platform-console-standalone-1.11.4.jar
-```
-
-## 接入自己的项目
 
 - 将上游变更前后和目标旧版的生产源码分别提供给 before、after 和 target。支持 Java 目录和相对路径到源码字符串的 JSON。可重复使用 `--prerequisite PRE POST` 提供前置提交。查看 [API 映射和依赖说明](HISTORY.md#跨版本-api-映射和前置依赖)及输出的 `dependencies.json`。
 - 在可信本地 Git 库内，可用 `--history REPO --upstream-base SHA --target-rev SHA` 自动定位缺失类型与前置提交。另可单独用 `--isolate-targets` 复测变更测试并逐个撤回方法体。两者均需 `--verify` 和 `--trust-tests`。详见[自动定位前置提交与独立验收](HISTORY.md#自动定位前置提交与独立验收)。

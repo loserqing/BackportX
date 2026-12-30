@@ -1,5 +1,41 @@
 # BackportX CLI reference
 
+## First run
+
+Run these commands from an activated virtual environment after installing this checkout or its matching wheel. Example scripts require the source tree. The new commands are not part of the original v0.1.0a2 release.
+
+| Goal | Command |
+| --- | --- |
+| Install pinned japicmp 0.23.1 and JUnit Console 1.11.4 | `backportx setup --download` |
+| Include JaCoCo 0.8.13 for historical checks | `backportx setup --download --coverage` |
+| Use local files instead | `backportx setup --from-dir DIR [--coverage]` |
+| Check verification tools without starting tests | `backportx doctor --verify` |
+| Check config paths and tools | `backportx doctor --verify environment.json` |
+| Read a report without rerunning anything | `backportx show out/verified` |
+
+Offline filenames are `japicmp.jar` (fat JAR), `junit.jar` (standalone), plus `jacocoagent.jar` (runtime) and `jacococli.jar` (nodeps) with coverage. [Pinned artifacts](src/backportx/setup_tools.py) install under the active interpreter's `share/backportx`. Different existing content is never replaced. Check any `BACKPORTX_JAPICMP` override before troubleshooting. Plain doctor still reports tool paths as JSON. With `--verify`, missing verification tools cause exit 4.
+
+For `--target-coverage` use `"$VIRTUAL_ENV/share/backportx/coverage.json"` after setup with coverage. To check a manifest, pass `--target-coverage FILE` to doctor alongside `--verify CONFIG`. The advanced `tools/evidence.json` paths below are examples. For `--evidence` including PIT, prepare [the full manifest](HISTORY.md#可选工具安装) separately.
+
+### Prepare a verification run
+
+Use a new work directory outside the source roots. For a trusted single module with standard `src/main/java` and `src/test/java` layouts, build the unmodified target first.
+
+```sh
+backportx init --before ../before --after ../after --target ../old \
+  --config environment.json --out out/verified
+```
+
+- Choose exactly one existing `target/classes` or `build/classes/java/main` automatically, or specify `--classes OLD.jar` or a compiled directory. The CLI checks that affected classes exist in that binary. It cannot establish which source commit produced the binary.
+- Add `--dependency PATH` repeatedly or `--classpath-file FILE` for a single colon-separated line (paths relative to FILE). Keep the old binary and JUnit separate. Supply reviewed dependencies only. Use `--junit PATH` for an existing Console standalone JAR.
+- When precisely one Java test ending in Test, Tests or TestCase changes at the same path, init selects the corresponding file in all three versions. This is a focused selection. Inspect the files before proceeding. Otherwise give explicit `--focus NEW_TEST --legacy OLD_TEST --control BEFORE_TEST` (repeat flags for more files). Plain production directories always require explicit test paths. Omit control only if you accept limited attribution in basic verification.
+- Use `--historical-acceptance` to include stricter checks in the printed command. This requires control tests and setup with coverage. Init never grants trust, runs a build or executes tests. Review the config and the printed command, then run it from the same directory. Adjust optional sources, support and resources in the JSON when needed.
+- `port --summary` changes terminal presentation only. The exit code and JSON report still come from the verifier. `show` exits 0 when it successfully reads a report, even for a rejected candidate. Use the port decision for automation. If a test fails compilation, check the first diagnostic and the full log. Never reuse an output directory.
+
+[Reproduce the Gson change end to end](docs/gson.md).
+
+## Advanced options
+
 Use `port --assess-only --verify env.json --trust-tests` with the usual source and output arguments to assess a trusted classpath baseline without a model. An exact postimage and an already green baseline are separate outcomes. Both stop automatic repair without accepting a patch. See [applicability](HISTORY.md#补丁适用性与继承测试).
 
 For trusted sources, add `--semantic-assessment --target-coverage tools/evidence.json` to replay selected tests on the upstream before, upstream after and legacy implementations. These observations never authorize delivery.

@@ -2,7 +2,7 @@
 
 **Bring a Java fix to an older branch. See which behavior it changes.**
 
-[Quick start](#quick-start) · [Architecture](#architecture) · [CLI reference](REFERENCE.md) · [Evaluation](EVALUATION.md) · [中文说明](README.zh-CN.md)
+[Quick start](#quick-start) · [Gson walkthrough](docs/gson.md) · [Architecture](#architecture) · [CLI reference](REFERENCE.md) · [Evaluation](EVALUATION.md) · [中文说明](README.zh-CN.md)
 
 An upstream fix changes a method that your maintenance branch has already extended. A clean cherry-pick would tell you that the lines fit. Would callers of the old overload still get the result they depend on?
 
@@ -14,18 +14,26 @@ BackportX takes three source trees, drafts a patch and can run the upstream and 
 
 ## Quick start
 
-From a checkout on macOS or Linux, put `java` and `javac` on your path. Review the [example code](examples/demo.py) first. The demo compiles and runs bundled Java fixtures with your user permissions.
+Use Python 3.11+, Git and a JDK 17 on macOS or Linux. Check the interpreter first. If the default Python is older, use e.g. `python3.11 -m venv .venv`. Set `JAVA_HOME` if necessary. Start at the checkout root. These commands target this development checkout. The earlier Alpha release has its own instructions.
 
 ```sh
+python3 --version
+javac -version
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install .
-python tools/install_japicmp.py
-backportx doctor
-python examples/demo.py --download
+backportx setup --download
+backportx doctor --verify
 ```
 
-The setup script fetches japicmp 0.23.1. The demo downloads JUnit Console 1.11.4. Both verify pinned SHA-256 digests. With local JARs, pass the japicmp path to the setup script and run `python examples/demo.py --junit junit.jar`. For another run, add `--out out/second`.
+Setup downloads pinned japicmp and JUnit Console JARs into the active Python environment. [Offline setup and troubleshooting](REFERENCE.md#first-run). Review the [demo](examples/demo.py) before running it. It compiles and executes local Java fixtures with your permissions.
+
+```sh
+python examples/demo.py
+backportx show out/demo/conflict
+```
+
+For a second run add `--out out/second` to the demo command. **Try a real change next** with the [Gson walkthrough](docs/gson.md). It includes public inputs, the generated environment and a review decision even though all selected tests pass.
 
 ## One change, three outcomes
 
@@ -50,6 +58,17 @@ Open `out/demo/fix/candidate.patch` and compare `out/demo/{fix,conflict}/report.
 The demo succeeds when all three verdicts match. **Only the first patch passes the example's checks.** [Read the evidence and reproduce each case](examples/README.md).
 
 ## Try your own change
+
+**Have three module checkouts?** Build the old branch first. In a separate work directory point init at the before, after and old module roots. It can find Maven or Gradle class directories and a single changed test with counterparts in all three versions.
+
+```sh
+backportx init --before ../upstream-before --after ../upstream-after --target ../maintenance
+backportx doctor --verify environment.json
+```
+
+Inspect the generated config, then use the printed command only after reviewing the inputs. For an old JAR, multiple tests or extra dependencies, see [input selection](REFERENCE.md#first-run). No tests run during init. Use `backportx show OUTPUT_DIR` to revisit any result. Adding `--summary` to port changes terminal output only. The default JSON, report and exit codes stay the same.
+
+**Only have sources?** Generate a draft first.
 
 Start with production source directories for one upstream change and the older branch. Keep matching package paths. Choose an output directory that does not yet exist.
 

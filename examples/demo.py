@@ -9,10 +9,9 @@ import tempfile
 import urllib.request
 
 from backportx.verify import jdk
+from backportx.setup_tools import CENTRAL, JUNIT, JUNIT_SHA, home
 
 ROOT = Path(__file__).resolve().parent
-JUNIT = "https://repo.maven.apache.org/maven2/org/junit/platform/junit-platform-console-standalone/1.11.4/junit-platform-console-standalone-1.11.4.jar"
-SHA256 = "b016ef6b1c3454d6d7c2c88ce081dabf289699686af6622d6e4e2e1b54b4a2fc"
 
 
 def run(name, expected, output, jar, work):
@@ -68,7 +67,7 @@ def run(name, expected, output, jar, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    source = parser.add_mutually_exclusive_group(required=True)
+    source = parser.add_mutually_exclusive_group()
     source.add_argument("--junit", type=Path, help="local JUnit Console standalone 1.11.4")
     source.add_argument("--download", action="store_true", help="fetch JUnit from Maven Central")
     parser.add_argument("--out", type=Path, default=Path("out/demo"))
@@ -79,11 +78,14 @@ def main():
         base = Path(tmp)
         jar = base / "junit.jar"
         if args.download:
-            with urllib.request.urlopen(JUNIT, timeout=90) as response:
+            with urllib.request.urlopen(CENTRAL + JUNIT, timeout=90) as response:
                 jar.write_bytes(response.read())
         else:
-            jar.write_bytes(args.junit.read_bytes())
-        if hashlib.sha256(jar.read_bytes()).hexdigest() != SHA256:
+            installed = args.junit or home() / "junit.jar"
+            if not installed.is_file():
+                parser.error("Run backportx setup --download or pass --junit PATH.")
+            jar.write_bytes(installed.read_bytes())
+        if hashlib.sha256(jar.read_bytes()).hexdigest() != JUNIT_SHA:
             raise SystemExit("Unexpected JUnit Console SHA-256")
         args.out.mkdir(parents=True)
         print("Window.length(5, 2)    upstream changes -3 to 0", flush=True)

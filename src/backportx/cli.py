@@ -9,6 +9,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from . import onboarding
+from .summary import emit, show
 from .assistant import DeepSeek
 from .precision import next_step
 from .contracts import SUCCESS, classify
@@ -231,7 +233,9 @@ def main(argv=None):
     )
     parser.add_argument("--version", action="version", version="%(prog)s 0.1.0a3.dev0")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("doctor", help="check local Git and JDK")
+    onboarding.commands(sub)
+    view = sub.add_parser("show", help="summarize an existing output directory or report.json")
+    view.add_argument("path", type=Path)
     resolver = sub.add_parser(
         "resolve", help="lock Maven runtime dependencies from explicit coordinates"
     )
@@ -245,6 +249,7 @@ def main(argv=None):
     )
     resolver.add_argument("--out", required=True, type=Path)
     port = sub.add_parser("port", help="generate a candidate and optionally verify it")
+    port.add_argument("--summary", action="store_true", help="print a human summary instead of terminal JSON, preserving report.json and exit codes")
     for key in ["before", "after", "target", "out"]:
         port.add_argument("--" + key, required=True, type=Path)
     port.add_argument(
@@ -401,6 +406,12 @@ def main(argv=None):
         help="With --deepseek-lifecycle: trace trusted classes, allow the existing classpath Byte Buddy agent on Mockito self-attach errors and send measured production differences for a bounded correction and at most one follow-up for a verified null regression.",
     )
     args = parser.parse_args(argv)
+    if args.command == "show":
+        return show(args.path)
+    if args.command in ("init", "setup") or (
+        args.command == "doctor" and (args.verify or args.target_coverage)
+    ):
+        return onboarding.run(args)
     if getattr(args, "historical_platform", False):
         args.historical_audit = True
     if getattr(args, "build_deps", None) and not getattr(
@@ -785,7 +796,7 @@ def main(argv=None):
                     save(out / "report.json", result)
                     if output:
                         save(output / "report.json", result)
-                    print(json.dumps(result))
+                    emit(result, args, out, ascii_only=True)
                     return 3
             if args.historical_audit:
                 from .audit_environment import reconstruct
@@ -834,7 +845,7 @@ def main(argv=None):
                     )
                     result["next_step"] = next_step(result)
                     save(out / "report.json", result)
-                    print(json.dumps(result))
+                    emit(result, args, out, ascii_only=True)
                     return 3
         assistant = (
             DeepSeek(
@@ -1087,7 +1098,7 @@ def main(argv=None):
         if assessment:
             result["applicability"] = assessment
             save((output or out) / "report.json", result)
-        print(json.dumps(result, ensure_ascii=False))
+        emit(result, args, output or out)
         return 0 if result["status"] in SUCCESS | {"REVIEW"} else 3
     except (
         ValueError,
@@ -1125,7 +1136,7 @@ def main(argv=None):
                 save(out / "report.json", failed)
             except OSError:
                 pass
-        print(json.dumps(failed, ensure_ascii=False), file=sys.stderr)
+        emit(failed, args, out, error=True)
         return 4
 
 
