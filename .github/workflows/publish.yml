@@ -51,8 +51,13 @@ jobs:
           name: python-distributions
           path: dist/
           if-no-files-found: error
-  publish:
+  verify:
     needs: build
+    permissions:
+      contents: read
+    uses: ./.github/workflows/check.yml
+  publish:
+    needs: [build, verify]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
