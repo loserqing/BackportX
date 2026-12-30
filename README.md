@@ -2,7 +2,7 @@
 
 **Bring a Java fix to an older branch. See which behavior it changes.**
 
-[Quick start](#quick-start) · [Gson walkthrough](docs/gson.md) · [Architecture](#architecture) · [CLI reference](REFERENCE.md) · [Evaluation](EVALUATION.md) · [中文说明](README.zh-CN.md)
+[Quick start](#quick-start) · [Verify an existing patch](#verify-an-existing-patch) · [Gson walkthrough](docs/gson.md) · [Architecture](#architecture) · [CLI reference](REFERENCE.md) · [Evaluation](EVALUATION.md) · [中文说明](README.zh-CN.md)
 
 An upstream fix changes a method that your maintenance branch has already extended. A clean cherry-pick would tell you that the lines fit. Would callers of the old overload still get the result they depend on?
 
@@ -34,6 +34,19 @@ backportx show out/demo/conflict
 ```
 
 For a second run add `--out out/second` to the demo command. **Try a real change next** with the [Gson walkthrough](docs/gson.md). It includes public inputs, the generated environment and a review decision even though all selected tests pass.
+
+## Verify an existing patch
+
+If you already have a Java backport from a maintainer or coding agent, use the development CLI to evaluate that exact diff. Prepare the [verification inputs](REFERENCE.md#external-patch-verification) first. Only run trusted code in an isolated environment.
+
+```sh
+backportx verify --patch change.patch --config verification.json \
+  --out out/review --trust-tests --json
+```
+
+The verifier applies the diff in a temporary Git index. It runs no repair loop or model. Check both the exit code and the JSON decision. Exit 0 with `accepted: true` means the configured evidence passed. Exit 3 requires review. Exit 4 means verification was blocked. A coverage gap can hold a patch even when the target test passes.
+
+To let a coding agent discover the workflow, copy the [Java backport verification skill](skills/java-backport-verification/SKILL.md) directory into the maintenance project. [Install and test the skill](REFERENCE.md#agent-skill).
 
 ## One change, three outcomes
 

@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import onboarding
+from . import external, onboarding
 from .summary import emit, show
 from .assistant import DeepSeek
 from .precision import next_step
@@ -234,6 +234,7 @@ def main(argv=None):
     parser.add_argument("--version", action="version", version="%(prog)s 0.1.0a3.dev0")
     sub = parser.add_subparsers(dest="command", required=True)
     onboarding.commands(sub)
+    external.commands(sub)
     view = sub.add_parser("show", help="summarize an existing output directory or report.json")
     view.add_argument("path", type=Path)
     resolver = sub.add_parser(
@@ -406,6 +407,14 @@ def main(argv=None):
         help="With --deepseek-lifecycle: trace trusted classes, allow the existing classpath Byte Buddy agent on Mockito self-attach errors and send measured production differences for a bounded correction and at most one follow-up for a verified null regression.",
     )
     args = parser.parse_args(argv)
+    submitted = args.command == "verify"
+    if submitted:
+        try:
+            args = external.configure(args, port)
+        except (OSError, ValueError, TypeError) as error:
+            failed = dict(status="BLOCKED", reason=str(error)[:350], accepted=False)
+            emit(failed, args, None, error=True)
+            return 4
     if args.command == "show":
         return show(args.path)
     if args.command in ("init", "setup") or (
@@ -651,7 +660,7 @@ def main(argv=None):
             output = out
             out = output / "initial"
             out.mkdir()
-        before, after, old = [
+        before, after, old = external.snapshots(*args.revisions) if submitted and args.revisions else [
             read_sources(p) for p in (args.before, args.after, args.target)
         ]
         relocations = {}
@@ -674,6 +683,8 @@ def main(argv=None):
             out / "dependencies.json",
             dict(api_gaps=describe(pre, post, target, changed(pre, post))),
         )
+        if submitted:
+            submitted_candidate = external.apply(target, args.submitted)
         production = None
         bindings = None
         if args.verify:
@@ -886,7 +897,15 @@ def main(argv=None):
             return result
 
         unresolved = None
-        if history and readiness["missing_api_types"]:
+        if submitted:
+            candidate = submitted_candidate
+            info = dict(
+                api_gaps=describe(pre, post, target, changed(pre, post)),
+                api_mapping=[], prerequisite_edges=[], inferred=[], graph=None,
+                operations=changed(target, candidate), candidate=candidate.id,
+                patch_sha256=args.patch_sha256,
+            )
+        elif history and readiness["missing_api_types"]:
             from .migration import migrate
             from .port import package_owner
 
@@ -978,7 +997,14 @@ def main(argv=None):
             from .rescope import retry, route
 
             planner = None
-            if unresolved:
+            if submitted:
+                selected = result
+                trace = dict(action="EXTERNAL_ONLY", selected="initial", attempts=1)
+                result.update(applicability=assessment, patch_sha256=args.patch_sha256)
+                if result["status"] == "HISTORICAL_AUDIT_REVIEW":
+                    result["next_step"] = "REVIEW_HISTORICAL_AUDIT"
+                external.check_binding(args, out, target, candidate, result)
+            elif unresolved:
                 trace = dict(
                     action="INITIAL_CONFLICT",
                     attempts=0,
@@ -1099,6 +1125,8 @@ def main(argv=None):
             result["applicability"] = assessment
             save((output or out) / "report.json", result)
         emit(result, args, output or out)
+        if submitted:
+            return 0 if result["accepted"] else 3
         return 0 if result["status"] in SUCCESS | {"REVIEW"} else 3
     except (
         ValueError,

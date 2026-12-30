@@ -34,6 +34,77 @@ backportx init --before ../before --after ../after --target ../old \
 
 [Reproduce the Gson change end to end](docs/gson.md).
 
+## External patch verification
+
+Use the development build for a **pre-existing Java production diff**. First set up coverage with `backportx setup --download --coverage`. Prepare the old branch's classes, dependencies, trusted upstream focus/control tests and old legacy tests as in [Prepare a verification run](#prepare-a-verification-run). Include the full old test source root in `sources` for historical reconstruction. Use `backportx doctor --verify environment.json --target-coverage PATH` to check tools. Run only trusted inputs in isolation. Executing the patch and tests grants them your process permissions.
+
+### Snapshot mode
+
+In a separate review directory, save this as `verification.json`. Replace the paths with your own. All five values are required, relative to this file or absolute. Use the actual path to the coverage manifest installed in the active Python environment. The JSON reader does not expand shell variables.
+
+```json
+{
+  "before": "../upstream-before/src/main/java",
+  "after": "../upstream-after/src/main/java",
+  "target": "../maintenance/src/main/java",
+  "environment": "environment.json",
+  "target_coverage": "../.venv/share/backportx/coverage.json"
+}
+```
+
+The three snapshot inputs also accept JSON maps of Java paths to UTF-8 source strings. Paths in the submitted diff must match the target snapshot after stripping the first path component. For the layout above, expect paths like `a/com/example/Parser.java`. Generate a diff from an edited copy with Git's `--relative` option from the production source root. Keep the target input clean.
+
+```sh
+backportx verify --config verification.json --patch change.patch \
+  --out out/review --trust-tests --json
+```
+
+### Local Git mode
+
+For a repository-root patch, keep only `environment` and `target_coverage` in the config. In a local repository containing both revisions run:
+
+```sh
+backportx verify --upstream "$FIX_COMMIT" --target "$MAINTENANCE_BASE" \
+  --patch change.patch --config verification.json --out out/review --trust-tests --json
+```
+
+The upstream revision must have one parent. The target is the unmodified base of the submitted patch. Git reads local blobs without switching branches. Supply matching old binaries, historical sources and tests separately. Use snapshot mode for nonstandard layouts. The CLI does not fetch missing objects.
+
+### Decision contract
+
+Both modes require a new output directory. The verifier applies the submitted diff once using Git's temporary bare index. Scope is limited to edits of existing, aligned production Java files. File additions, renames, test edits, mode changes and removal of indexed legacy members (including private members) are unsupported. A scope refusal makes no claim about runtime compatibility.
+
+The command enables semantic assessment, coverage, historical acceptance, historical audit and evidence completion. It cannot generate a replacement patch, select a different candidate, or call a model. Assessment can stop early if the target already satisfies the tests. Do not infer that an untested submission is safe.
+
+With `--json`, read the single stdout object even on a nonzero result. Command syntax errors use argparse exit 2. Treat malformed output or a missing report as inconclusive. Omit `--json` for a human summary.
+
+| Field | Meaning |
+| --- | --- |
+| `schema` | `backportx.verify/v1`. Consumers should ignore unknown fields. |
+| `verdict`, `accepted` | Require both exit 0 and true for acceptance. Exit 3 needs review. Exit 4 indicates a blocked verification. |
+| `patch_sha256`, `candidate` | SHA-256 of the submitted bytes and digest of the candidate source map. The normalized candidate.patch may have different diff headers. |
+| `compiled`, `target_fixes`, `rollback` | Candidate build result, fixed target test IDs and full rollback evidence. Null means unavailable. |
+| `legacy_regressions`, `audit_regressions` | Old test regressions and audit findings by group. Absence of observations cannot establish completeness. |
+| `acceptance`, `audit`, `blockers` | Historical decisions and unmet checks. Avoid classifying an unavailable build as a behavioral failure. |
+| `reason`, `next_step`, `report` | Diagnostic, suggested action, and full report path when produced. |
+
+### Agent skill
+
+Review the skill before enabling it. Make the development CLI available on the agent's PATH, then copy the directory from this checkout into the **maintenance project**. Choose the matching location and keep any existing customizations. The wheel also includes the same directory under the interpreter prefix at `share/backportx/skills/java-backport-verification`.
+
+```sh
+: "${PROJECT:?Set PROJECT to the maintenance repository root}"
+# Codex
+mkdir -p "$PROJECT/.agents/skills"
+cp -R skills/java-backport-verification "$PROJECT/.agents/skills/"
+
+# Claude Code
+mkdir -p "$PROJECT/.claude/skills"
+cp -R skills/java-backport-verification "$PROJECT/.claude/skills/"
+```
+
+Start a fresh project session. A suitable task is “Verify this Java backport against the old branch, including regression and rollback evidence.” Automatic selection depends on the client and project. Installing the Python package alone does not register the skill. No global agent settings are changed.
+
 ## Advanced options
 
 Use `port --assess-only --verify env.json --trust-tests` with the usual source and output arguments to assess a trusted classpath baseline without a model. An exact postimage and an already green baseline are separate outcomes. Both stop automatic repair without accepting a patch. See [applicability](HISTORY.md#补丁适用性与继承测试).

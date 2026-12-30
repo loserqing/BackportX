@@ -21,3 +21,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 backportx = ["*.java"]
+
+[tool.setuptools.data-files]
+"share/backportx/skills/java-backport-verification" = ["skills/java-backport-verification/SKILL.md"]
+"share/backportx/skills/java-backport-verification/agents" = ["skills/java-backport-verification/agents/openai.yaml"]

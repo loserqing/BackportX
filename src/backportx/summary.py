@@ -96,6 +96,11 @@ def render(data, root=None):
 
 
 def emit(data, args, folder, *, error=False, ascii_only=False):
+    if getattr(args, "json", False) and args.command == "verify":
+        from .external import decision
+
+        print(json.dumps(decision(data, args, folder)))
+        return
     stream = sys.stderr if error else sys.stdout
     if getattr(args, "summary", False):
         try:

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Java Backport Verification"
+  short_description: "Verify a Java backport against maintenance branch behavior"
+  default_prompt: "Use $java-backport-verification to verify my Java backport and report any regressions or missing evidence."

@@ -4,6 +4,19 @@ BackportX 帮助维护旧版 Java 分支。提供上游修改前、修改后和�
 
 [真实项目教程](docs/gson.zh-CN.md) · [English](README.md) · [架构图](docs/architecture.svg) · [评估记录](EVALUATION.md)
 
+## 独立验证已有补丁
+
+当前开发版支持直接验证维护者或编程智能体交付的 Java 补丁。先按下文安装，准备旧版类路径、三组测试和覆盖率清单，再按[输入说明](REFERENCE.md#external-patch-verification)准备 verification.json。只在隔离环境中运行可信的工程和测试。
+
+```sh
+backportx verify --patch change.patch --config verification.json \
+  --out out/review --trust-tests --json
+```
+
+验证器在临时 Git 索引中应用补丁，不改工作区，不调用模型或尝试替换补丁。退出码 0 且 `accepted=true` 表示通过配置的验收。3 表示需要复核，4 表示验证受阻。目标测试通过、证据不足和旧版回归需要分别判断。
+
+仓库提供 [Java 补丁回移验证 Skill](skills/java-backport-verification/SKILL.md)。将整个技能目录复制到待维护项目的 `.agents/skills/`（Codex）或 `.claude/skills/`（Claude Code）。[安装方法](REFERENCE.md#agent-skill)。
+
 ## 安装与试用
 
 以下命令适用于当前开发版源码，旧版 Alpha 请使用对应发行说明。需要 macOS 或 Linux、Python 3.11 以上、Git 和 JDK 17。先检查版本。若默认 Python 过旧，请改用 `python3.11 -m venv .venv`。在仓库根目录执行。
