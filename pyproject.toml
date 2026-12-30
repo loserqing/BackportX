@@ -4,14 +4,21 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "backportx"
-version = "0.1.0a3.dev0"
-description = "Generate reviewable Java backport diffs and verify them against a legacy classpath"
-readme = "README.md"
+version = "0.1.0a3"
+description = "Backport Java patches and verify cherry-picks against upstream fixes and legacy behavior"
+readme = "PYPI.md"
+keywords = ["java", "backport", "patch", "verification", "regression-testing", "cherry-pick", "agent-skills"]
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = ["tree-sitter==0.25.2","tree-sitter-java==0.23.5"]
 classifiers = ["Development Status :: 3 - Alpha","Programming Language :: Python :: 3"]
+
+[project.urls]
+Homepage = "https://github.com/loserqing/BackportX"
+Repository = "https://github.com/loserqing/BackportX"
+Documentation = "https://github.com/loserqing/BackportX/blob/main/REFERENCE.md"
+Issues = "https://github.com/loserqing/BackportX/issues"
 
 [project.scripts]
 backportx = "backportx.cli:main"

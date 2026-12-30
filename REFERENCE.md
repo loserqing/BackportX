@@ -36,7 +36,7 @@ backportx init --before ../before --after ../after --target ../old \
 
 ## External patch verification
 
-Use the development build for a **pre-existing Java production diff**. First set up coverage with `backportx setup --download --coverage`. Prepare the old branch's classes, dependencies, trusted upstream focus/control tests and old legacy tests as in [Prepare a verification run](#prepare-a-verification-run). Include the full old test source root in `sources` for historical reconstruction. Use `backportx doctor --verify environment.json --target-coverage PATH` to check tools. Run only trusted inputs in isolation. Executing the patch and tests grants them your process permissions.
+Use 0.1.0a3 or later for a **pre-existing Java production diff**. First set up coverage with `backportx setup --download --coverage`. Prepare the old branch's classes, dependencies, trusted upstream focus/control tests and old legacy tests as in [Prepare a verification run](#prepare-a-verification-run). Include the full old test source root in `sources` for historical reconstruction. Use `backportx doctor --verify environment.json --target-coverage PATH` to check tools. Run only trusted inputs in isolation. Executing the patch and tests grants them your process permissions.
 
 ### Snapshot mode
 
@@ -111,7 +111,7 @@ Use `port --assess-only --verify env.json --trust-tests` with the usual source a
 
 For trusted sources, add `--semantic-assessment --target-coverage tools/evidence.json` to replay selected tests on the upstream before, upstream after and legacy implementations. These observations never authorize delivery.
 
-Development snapshot 0.1.0a3.dev0 · [Historical single-module rebuilds and test controls (Chinese)](HISTORY.md). The evaluation table describes the earlier alpha.
+Alpha 0.1.0a3 · [Historical single-module rebuilds and test controls (Chinese)](HISTORY.md). The evaluation table describes the earlier alpha.
 
 **A Java backport assistant for maintainers of older release branches.** Generate a reviewable patch from an upstream change, preserve local declarations and run the result against old binaries and independent JUnit suites.
 

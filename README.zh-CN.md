@@ -6,7 +6,7 @@ BackportX 帮助维护旧版 Java 分支。提供上游修改前、修改后和�
 
 ## 独立验证已有补丁
 
-当前开发版支持直接验证维护者或编程智能体交付的 Java 补丁。先按下文安装，准备旧版类路径、三组测试和覆盖率清单，再按[输入说明](REFERENCE.md#external-patch-verification)准备 verification.json。只在隔离环境中运行可信的工程和测试。
+当前版本支持直接验证维护者或编程智能体交付的 Java 补丁。先按下文安装，准备旧版类路径、三组测试和覆盖率清单，再按[输入说明](REFERENCE.md#external-patch-verification)准备 verification.json。只在隔离环境中运行可信的工程和测试。
 
 ```sh
 backportx verify --patch change.patch --config verification.json \
@@ -16,6 +16,8 @@ backportx verify --patch change.patch --config verification.json \
 验证器在临时 Git 索引中应用补丁，不改工作区，不调用模型或尝试替换补丁。退出码 0 且 `accepted=true` 表示通过配置的验收。3 表示需要复核，4 表示验证受阻。目标测试通过、证据不足和旧版回归需要分别判断。
 
 仓库提供 [Java 补丁回移验证 Skill](skills/java-backport-verification/SKILL.md)。将整个技能目录复制到待维护项目的 `.agents/skills/`（Codex）或 `.claude/skills/`（Claude Code）。[安装方法](REFERENCE.md#agent-skill)。
+
+也可以在待维护的项目目录里执行 `npx skills add loserqing/BackportX --skill java-backport-verification -a codex`。这条命令只注册 Skill。Python CLI 需要另装，可以用经过审阅的源码，也可以在 PyPI 上架后使用 `python -m pip install "backportx==0.1.0a3"`。独立验收需要 `backportx setup --download --coverage` 准备 Java 工具。
 
 ## 安装与试用
 

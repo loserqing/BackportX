@@ -12,6 +12,24 @@ BackportX takes three source trees, drafts a patch and can run the upstream and 
 
 ![Local demo of a successful fix, a legacy regression and an already passing target](docs/demo.gif)
 
+## Install for a Java backport review
+
+Use Python 3.11+, Git and JDK 17. In an isolated environment, install a reviewed checkout with `python -m pip install .` or the published alpha with `python -m pip install "backportx==0.1.0a3"` when available on PyPI. For Git installs, pin the commit you reviewed.
+
+```sh
+backportx setup --download --coverage
+backportx doctor --verify
+backportx verify --help
+```
+
+To check an existing cherry-pick against the old branch, see [the verification input format](REFERENCE.md#external-patch-verification). To let a coding agent discover the workflow, review [the skill](skills/java-backport-verification/SKILL.md) and install it from your maintenance repository:
+
+```sh
+npx skills add loserqing/BackportX --skill java-backport-verification -a codex
+```
+
+This registers the workflow in the project. The Python CLI and the Java toolchain are separate. [Manual installation and Claude Code](REFERENCE.md#agent-skill).
+
 ## Quick start
 
 Use Python 3.11+, Git and a JDK 17 on macOS or Linux. Check the interpreter first. If the default Python is older, use e.g. `python3.11 -m venv .venv`. Set `JAVA_HOME` if necessary. Start at the checkout root. These commands target this development checkout. The earlier Alpha release has its own instructions.
@@ -37,7 +55,7 @@ For a second run add `--out out/second` to the demo command. **Try a real change
 
 ## Verify an existing patch
 
-If you already have a Java backport from a maintainer or coding agent, use the development CLI to evaluate that exact diff. Prepare the [verification inputs](REFERENCE.md#external-patch-verification) first. Only run trusted code in an isolated environment.
+If you already have a Java backport from a maintainer or coding agent, use the CLI to evaluate that exact diff. Prepare the [verification inputs](REFERENCE.md#external-patch-verification) first. Only run trusted code in an isolated environment.
 
 ```sh
 backportx verify --patch change.patch --config verification.json \
