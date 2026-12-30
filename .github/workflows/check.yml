@@ -22,6 +22,18 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - name: Build and verify the desktop plugin
+        run: |
+          python tools/package_plugin.py
+          python tools/package_plugin.py --out "$RUNNER_TEMP/plugin"
+          cmp out/codex/backportx-*.zip "$RUNNER_TEMP"/plugin/backportx-*.zip
+      - name: Save the plugin for review
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.11'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backportx-plugin
+          path: out/codex/backportx-*.zip
+          if-no-files-found: error
       - name: Check the skill's published wheels on this platform
         run: |
           python -I -m pip --isolated download --index-url https://pypi.org/simple \

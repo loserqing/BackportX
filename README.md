@@ -12,7 +12,21 @@ BackportX takes three source trees, drafts a patch and can run the upstream and 
 
 ![Local demo of a successful fix, a legacy regression and an already passing target](docs/demo.gif)
 
-## Install for a Java backport review
+## Enable Java backport checks in Codex
+
+From the root of a maintenance repository with Node.js and Git, review the [skill](skills/java-backport-verification/SKILL.md) and check for local customizations first. This noninteractive command copies the skill into the current project and records its source revision.
+
+```sh
+npx --yes skills@1.13.1 add loserqing/BackportX -s java-backport-verification -a codex -p --copy -y --no-telemetry
+```
+
+Review and commit `.agents/skills/java-backport-verification/` and `skills-lock.json` to share the workflow with your team. Start a fresh Codex session in the project. Try this with a trusted patch and [prepared test inputs](REFERENCE.md#external-patch-verification).
+
+> Check change.patch for regressions and rollback behavior on the maintenance branch. Report missing evidence before recommending a merge.
+
+The skill does not install the CLI or run tests when registered. With your permission the agent can install pinned wheels and Java tools on demand. [Restore or remove the skill](REFERENCE.md#agent-skill) · [Desktop plugin package](docs/codex-plugin.md) · [Privacy](PRIVACY.md)
+
+## Install the CLI manually
 
 Use Python 3.11+, Git and JDK 17. In an isolated environment, install a reviewed checkout with `python -m pip install .` or the published alpha with `python -m pip install "backportx==0.1.0a3"` from PyPI. For Git installs, pin the commit you reviewed.
 
@@ -21,14 +35,6 @@ backportx setup --download --coverage
 backportx doctor --verify
 backportx verify --help
 ```
-
-To check an existing cherry-pick against the old branch, see [the verification input format](REFERENCE.md#external-patch-verification). To let a coding agent discover the workflow, review [the skill](skills/java-backport-verification/SKILL.md) and install it from your maintenance repository:
-
-```sh
-npx skills add loserqing/BackportX --skill java-backport-verification -a codex
-```
-
-This registers the workflow in the project. The skill includes a hash-locked PyPI install for the CLI and its dependencies. Java tools require separate setup. [Installation and provenance checks](REFERENCE.md#agent-skill).
 
 ## Quick start
 
@@ -63,8 +69,6 @@ backportx verify --patch change.patch --config verification.json \
 ```
 
 The verifier applies the diff in a temporary Git index. It runs no repair loop or model. Check both the exit code and the JSON decision. Exit 0 with `accepted: true` means the configured evidence passed. Exit 3 requires review. Exit 4 means verification was blocked. A coverage gap can hold a patch even when the target test passes.
-
-To let a coding agent discover the workflow, copy the [Java backport verification skill](skills/java-backport-verification/SKILL.md) directory into the maintenance project. [Install and test the skill](REFERENCE.md#agent-skill).
 
 ## One change, three outcomes
 

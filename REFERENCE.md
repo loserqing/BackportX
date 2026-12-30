@@ -90,6 +90,18 @@ With `--json`, read the single stdout object even on a nonzero result. Command s
 
 ### Agent skill
 
+Use the [one-command install](README.md#enable-java-backport-checks-in-codex) from a clean maintenance repository root. The Skills CLI version is pinned. The first install resolves the repository revision at install time. Review the actual commit and files before sharing. Preserve any edits to an existing skill before using the noninteractive command.
+
+For a lock-only checkout, restore the recorded versions from that repository root. Review **all** Codex skills in the lock first. Restore can install more than one.
+
+```sh
+npx --yes skills@1.13.1 install -a codex --frozen-lockfile
+```
+
+To undo a project installation, revert the installation commit or remove just the added skill directory and its matching entry under `skills` in `skills-lock.json`. Preserve unrelated skills. Restart the session. Existing Python environments and verification artifacts are independent.
+
+#### Manual copy and CLI provenance
+
 Review the entire skill directory, including [the wheel lock](skills/java-backport-verification/requirements.txt), before enabling it. Use the directory from this checkout for the current instructions. The published 0.1.0a3 wheel contains an older copy of the skill. Preserve local customizations when copying into the **maintenance project**.
 
 ```sh

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>BackportX</title>
+  <rect width="256" height="256" rx="58" fill="#092D36"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="#F0FCFF" stroke-width="19" d="M85 53v150m0-35c0-54 86-27 86-83V53"/>
+    <path stroke="#66E3BD" stroke-width="19" d="m134 173 24 24 47-54"/>
+    <g fill="#092D36" stroke-width="15">
+      <circle cx="85" cy="60" r="18" stroke="#F0FCFF"/>
+      <circle cx="171" cy="60" r="18" stroke="#66E3BD"/>
+      <circle cx="85" cy="196" r="18" stroke="#F0FCFF"/>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,34 @@
+{
+  "name": "backportx",
+  "version": "0.1.0",
+  "description": "Check an existing Java backport against upstream behavior and older callers with the local BackportX CLI.",
+  "author": {
+    "name": "loserqing",
+    "url": "https://github.com/loserqing"
+  },
+  "homepage": "https://github.com/loserqing/BackportX",
+  "repository": "https://github.com/loserqing/BackportX",
+  "license": "Apache-2.0",
+  "keywords": ["java", "backport", "cherry-pick", "patch verification", "regression testing", "rollback"],
+  "skills": "./skills/",
+  "requires_local_executor": true,
+  "interface": {
+    "displayName": "BackportX",
+    "shortDescription": "Verify Java backports",
+    "longDescription": "Review an existing Java patch before merging it into a maintenance branch. Check whether the upstream failure returns on rollback, compare old tests and flag gaps in historical build evidence. The experimental verifier supports edits to existing Java production files. It needs trusted local sources, a configured test environment, Git, Python 3.11+ and a compatible JDK. With permission, it can install the pinned CLI and download Java tools. Tests run with your local permissions. Review the evidence before making a merge decision.",
+    "developerName": "loserqing",
+    "category": "Developer Tools",
+    "capabilities": ["Interactive"],
+    "websiteURL": "https://github.com/loserqing/BackportX",
+    "supportURL": "https://github.com/loserqing/BackportX/issues",
+    "privacyPolicyURL": "https://github.com/loserqing/BackportX/blob/main/PRIVACY.md",
+    "defaultPrompt": [
+      "Verify change.patch against the maintenance branch using verification.json. Report regressions and rollback evidence.",
+      "Review this Java cherry-pick for compatibility with older callers. Identify missing evidence before running tests."
+    ],
+    "brandColor": "#065F56",
+    "brandColorDark": "#66E3BD",
+    "composerIcon": "./assets/backportx.svg",
+    "logo": "./assets/backportx.svg"
+  }
+}

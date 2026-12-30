@@ -4,6 +4,20 @@ BackportX 帮助维护旧版 Java 分支。提供上游修改前、修改后和�
 
 [真实项目教程](docs/gson.zh-CN.md) · [English](README.md) · [架构图](docs/architecture.svg) · [评估记录](EVALUATION.md)
 
+## 一条命令接入 Codex
+
+在待维护仓库的根目录执行。需要 Node.js 和 Git。先查看 [Skill 内容](skills/java-backport-verification/SKILL.md)，如已定制过同名 Skill，请保留自己的修改，避免被无提示覆盖。
+
+```sh
+npx --yes skills@1.13.1 add loserqing/BackportX -s java-backport-verification -a codex -p --copy -y --no-telemetry
+```
+
+检查新增的 `.agents/skills/java-backport-verification/` 和 `skills-lock.json`。团队可以把这两项提交到项目仓库。准备好[可信的测试输入](REFERENCE.md#external-patch-verification)后，在项目中新开 Codex 会话，可以这样说。
+
+> 检查 change.patch 在维护分支上的回归和回滚表现，说明还缺哪些证据，再给出合并建议。
+
+这条命令只将 Skill 装到本项目。需要时，Agent 可以在获得授权后安装固定版本的 CLI 和 Java 工具并运行测试。[恢复或移除](REFERENCE.md#agent-skill) · [桌面插件打包说明](docs/codex-plugin.md) · [隐私说明](PRIVACY.md)
+
 ## 独立验证已有补丁
 
 当前版本支持直接验证维护者或编程智能体交付的 Java 补丁。先按下文安装，准备旧版类路径、三组测试和覆盖率清单，再按[输入说明](REFERENCE.md#external-patch-verification)准备 verification.json。只在隔离环境中运行可信的工程和测试。
@@ -14,10 +28,6 @@ backportx verify --patch change.patch --config verification.json \
 ```
 
 验证器在临时 Git 索引中应用补丁，不改工作区，不调用模型或尝试替换补丁。退出码 0 且 `accepted=true` 表示通过配置的验收。3 表示需要复核，4 表示验证受阻。目标测试通过、证据不足和旧版回归需要分别判断。
-
-仓库提供 [Java 补丁回移验证 Skill](skills/java-backport-verification/SKILL.md)。将整个技能目录复制到待维护项目的 `.agents/skills/`（Codex）或 `.claude/skills/`（Claude Code）。[安装方法](REFERENCE.md#agent-skill)。
-
-也可以在待维护的项目目录里执行 `npx skills add loserqing/BackportX --skill java-backport-verification -a codex`。这条命令只注册 Skill。Python CLI 需要另装。新版 Skill 附带 PyPI 安装清单，固定 CLI 和依赖版本并校验 SHA-256。[安装与来源核验](REFERENCE.md#agent-skill)。独立验收需要 `backportx setup --download --coverage` 准备 Java 工具。
 
 ## 安装与试用
 
