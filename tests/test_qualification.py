@@ -148,7 +148,11 @@ class Fixtures(TestCase):
     def setUp(self):
         self.tmp = TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        # Exercise aliased temp paths even on runners where /tmp is not a symlink.
+        workspace = Path(self.tmp.name) / "workspace"
+        workspace.mkdir()
+        self.root = workspace.with_name("alias")
+        self.root.symlink_to(workspace, target_is_directory=True)
         self.case = self.root / "UseTest.java"
         self.case.write_text("package p; class UseTest { int n(){return Helper.n();} }")
         self.helper = "src/test/java/p/Helper.java"
@@ -326,7 +330,7 @@ class Fixtures(TestCase):
             },
         ) as mock:
             fixtures.evaluate(self.v, report)
-            self.assertEqual(mock.call_args.args[3], [jar])
+            self.assertEqual(mock.call_args.args[3], [jar.resolve(strict=True)])
         row = report["fixture_diagnostics"]["suites"]["focus"]
         self.assertEqual(row["status"], "NO_BASELINE")
         self.assertEqual(row["candidate"], {"LINKAGE": 1})
