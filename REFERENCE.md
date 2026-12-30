@@ -90,7 +90,7 @@ With `--json`, read the single stdout object even on a nonzero result. Command s
 
 ### Agent skill
 
-Review the skill before enabling it. Make the development CLI available on the agent's PATH, then copy the directory from this checkout into the **maintenance project**. Choose the matching location and keep any existing customizations. The wheel also includes the same directory under the interpreter prefix at `share/backportx/skills/java-backport-verification`.
+Review the entire skill directory, including [the wheel lock](skills/java-backport-verification/requirements.txt), before enabling it. Use the directory from this checkout for the current instructions. The published 0.1.0a3 wheel contains an older copy of the skill. Preserve local customizations when copying into the **maintenance project**.
 
 ```sh
 : "${PROJECT:?Set PROJECT to the maintenance repository root}"
@@ -102,6 +102,22 @@ cp -R skills/java-backport-verification "$PROJECT/.agents/skills/"
 mkdir -p "$PROJECT/.claude/skills"
 cp -R skills/java-backport-verification "$PROJECT/.claude/skills/"
 ```
+
+For a new CLI installation, use a fresh Python 3.11+ virtual environment and the reviewed lock alongside SKILL.md. From the BackportX checkout run
+
+```sh
+python -I -m pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: --require-hashes -r skills/java-backport-verification/requirements.txt
+```
+
+The lock targets a published CLI, independently of the development version. If there is no matching wheel, stop and report the unsupported platform. Keep the reviewed skill directory intact. The CLI installation does not update it.
+
+When updating the lock, verify the BackportX wheel with [PyPI attestations](https://docs.pypi.org/attestations/consuming-attestations/) before accepting its digest. Use a trusted installation of `pypi-attestations` and the exact wheel URL from the selected PyPI release.
+
+```sh
+pypi-attestations verify pypi --repository https://github.com/loserqing/BackportX "$WHEEL_URL"
+```
+
+Check the publisher workflow, source commit and release against the approved build. Review dependency versions and include only approved wheel hashes. The install command checks the locked bytes. It relies on the integrity of the reviewed lock and does not re-verify signatures at runtime.
 
 Start a fresh project session. A suitable task is “Verify this Java backport against the old branch, including regression and rollback evidence.” Automatic selection depends on the client and project. Installing the Python package alone does not register the skill. No global agent settings are changed.
 

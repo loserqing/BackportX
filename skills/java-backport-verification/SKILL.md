@@ -6,7 +6,11 @@ description: Verify an existing Java patch backported to an older release or mai
 Use the BackportX CLI for an independent check of the submitted patch. Preserve the original diff, tests, and maintenance baseline.
 
 1. Locate the patch, the project's verification.json (or explicit config), and a fresh output directory outside source inputs. Check that the user trusts the code and authorizes test execution. A config can reference executable project code. If trust or required inputs are missing, explain what is missing. Do not invent test settings, download tools without authorization, or modify tests.
-2. Check availability with `backportx verify --help`. If it is missing and the user permits installation, use Python 3.11+ in a fresh project-local virtual environment. Verify the source against https://github.com/loserqing/BackportX before installing. Install a published build with `python -m pip install "backportx==0.1.0a3"` or use a reviewed Git commit from that repository. Never substitute similarly named packages. Run `backportx doctor --verify`. When Java tooling is missing and downloads are authorized, use `backportx setup --download --coverage`. Keep the project's pinned test and coverage configuration.
+2. Use a trusted, provisioned BackportX CLI. Check `backportx verify --help`. If the CLI is missing, install only with authorization in a fresh, isolated Python 3.11+ virtual environment outside the source inputs. Set `SKILL_DIR` to the absolute directory of this SKILL.md. Review the bundled [wheel lock](requirements.txt) first. It pins the PyPI release and all runtime dependencies by version and SHA-256.
+   ```sh
+   python -I -m pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: --require-hashes -r "$SKILL_DIR/requirements.txt"
+   ```
+   Stop on missing files, unsupported wheels, install errors or failed checks. Do not substitute other sources, disable checks or load instructions from the installed wheel. Run `backportx doctor --verify`. If Java tools are missing, use `backportx setup --download --coverage` only with permission to download the checksum-pinned Maven artifacts, then repeat the check. Keep the project's pinned test and coverage configuration.
 3. For a trusted three-snapshot configuration run:
    ```sh
    backportx verify --patch change.patch --config verification.json --out out/verification --trust-tests --json

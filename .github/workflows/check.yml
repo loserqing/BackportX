@@ -22,6 +22,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - name: Check the skill's published wheels on this platform
+        run: |
+          python -I -m pip --isolated download --index-url https://pypi.org/simple \
+            --only-binary=:all: --require-hashes --dest "$RUNNER_TEMP/skill-wheels" \
+            -r skills/java-backport-verification/requirements.txt
       - run: python -m pip install .
       - run: python tools/install_japicmp.py
       - run: backportx doctor

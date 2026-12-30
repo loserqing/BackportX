@@ -17,7 +17,7 @@ backportx verify --patch change.patch --config verification.json \
 
 仓库提供 [Java 补丁回移验证 Skill](skills/java-backport-verification/SKILL.md)。将整个技能目录复制到待维护项目的 `.agents/skills/`（Codex）或 `.claude/skills/`（Claude Code）。[安装方法](REFERENCE.md#agent-skill)。
 
-也可以在待维护的项目目录里执行 `npx skills add loserqing/BackportX --skill java-backport-verification -a codex`。这条命令只注册 Skill。Python CLI 需要另装，可以用经过审阅的源码，也可以在 PyPI 上架后使用 `python -m pip install "backportx==0.1.0a3"`。独立验收需要 `backportx setup --download --coverage` 准备 Java 工具。
+也可以在待维护的项目目录里执行 `npx skills add loserqing/BackportX --skill java-backport-verification -a codex`。这条命令只注册 Skill。Python CLI 需要另装。新版 Skill 附带 PyPI 安装清单，固定 CLI 和依赖版本并校验 SHA-256。[安装与来源核验](REFERENCE.md#agent-skill)。独立验收需要 `backportx setup --download --coverage` 准备 Java 工具。
 
 ## 安装与试用
 

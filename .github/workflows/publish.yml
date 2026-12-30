@@ -40,7 +40,11 @@ jobs:
           python -m twine check --strict dist/*
           python -m pip install dist/*.whl
           backportx verify --help
-          cmp skills/java-backport-verification/SKILL.md "$(python -c 'import sys;print(sys.prefix)')/share/backportx/skills/java-backport-verification/SKILL.md"
+          skill=skills/java-backport-verification
+          prefix="$(python -c 'import sys;print(sys.prefix)')"
+          for file in SKILL.md requirements.txt agents/openai.yaml; do
+            cmp "$skill/$file" "$prefix/share/backportx/$skill/$file"
+          done
           sha256sum dist/*
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

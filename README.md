@@ -14,7 +14,7 @@ BackportX takes three source trees, drafts a patch and can run the upstream and 
 
 ## Install for a Java backport review
 
-Use Python 3.11+, Git and JDK 17. In an isolated environment, install a reviewed checkout with `python -m pip install .` or the published alpha with `python -m pip install "backportx==0.1.0a3"` when available on PyPI. For Git installs, pin the commit you reviewed.
+Use Python 3.11+, Git and JDK 17. In an isolated environment, install a reviewed checkout with `python -m pip install .` or the published alpha with `python -m pip install "backportx==0.1.0a3"` from PyPI. For Git installs, pin the commit you reviewed.
 
 ```sh
 backportx setup --download --coverage
@@ -28,7 +28,7 @@ To check an existing cherry-pick against the old branch, see [the verification i
 npx skills add loserqing/BackportX --skill java-backport-verification -a codex
 ```
 
-This registers the workflow in the project. The Python CLI and the Java toolchain are separate. [Manual installation and Claude Code](REFERENCE.md#agent-skill).
+This registers the workflow in the project. The skill includes a hash-locked PyPI install for the CLI and its dependencies. Java tools require separate setup. [Installation and provenance checks](REFERENCE.md#agent-skill).
 
 ## Quick start
 
