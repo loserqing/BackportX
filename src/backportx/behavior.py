@@ -4,6 +4,7 @@ from collections import Counter
 from .model import require
 from .precision import resolve, suite
 from .acceptance import replay
+from .reproducibility import nonportable
 
 
 def classify(old, rebuilt, deps, full, target=False):
@@ -83,6 +84,7 @@ def original_suite(v, root, label, rebuilt, layers, report):
         ("candidate", v.root / "candidate", v.root / "acceptance/candidate"),
     ):
         rows[tag] = suite(base, label)
+        require(not nonportable(rows[tag]), "non-portable primary evidence")
         require(rows[tag] == suite(other, label), "unstable primary evidence")
     classes = v.baseline / (label + "-classes")
     rows["rebuilt"] = repeated(v, root / "rebuilt", label, rebuilt, classes)

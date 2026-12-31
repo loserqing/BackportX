@@ -57,6 +57,11 @@ def render(data, root=None):
     ]
     if data.get("reason"):
         rows.append("Reason: " + data["reason"])
+    if data.get("minimal"):
+        item = data["minimal"]
+        rows.append("Minimal candidate (separate decision): " + item["status"])
+        if item.get("report"):
+            rows.append(item["report"])
     decision = data.get("historical_acceptance") or {}
     for blocker in decision.get("blockers", []):
         rows.append(f"Historical check: {blocker}")

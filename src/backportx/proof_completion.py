@@ -14,6 +14,7 @@ from .precision import suite
 from .semantic_assessment import inventory
 from .verify import load, save, sha, typename
 from .witness import restore_body
+from .rollback_dependencies import restore
 
 
 def aligned(left, right):
@@ -168,6 +169,9 @@ def supplement(v, root, target, candidate, jar, keys, tools):
             "body isolation failed",
         )
         label = f"restore-{i}"
+        projected, deps = restore(v, root, label, target, projected, k)
+        if deps:
+            methods[k]["restored_references"] = deps
         require(
             compile_trial(v, root, label, projected.sources)["compiled"],
             "body restore failed",

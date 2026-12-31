@@ -188,6 +188,49 @@ class HistoricalGate(unittest.TestCase):
         self.report["contract"]["expected"] = {"Lib#added()": "x"}
         self.assertIn("api_contract_review", self.gate()["blockers"])
 
+    def mixed(self):
+        key = "Lib#added()"
+        self.report["contract"].update(
+            kind="MIXED",
+            expected={key: "hash"},
+            mixed=dict(
+                inherited={key: dict(origin="Parent", descriptor="()I")},
+                declarations={key: "hash"},
+                unresolved={},
+                state={},
+            ),
+        )
+        self.report["checks"] = {"mixed": {"verified": {key: "()I"}}}
+        self.report["intent"]["effectiveness"]["methods"][key] = dict(
+            status="ASSERTION_SENSITIVE", execution="EXECUTED"
+        )
+        self.confirmed[key] = dict(status="CONFIRMED", matched=[self.test])
+        return key
+
+    def test_mixed_requires_individual_override_confirmation(self):
+        key = self.mixed()
+        self.assertTrue(self.gate()["accepted"])
+        del self.confirmed[key]
+        self.assertIn("change_not_proven", self.gate()["blockers"])
+
+    def test_mixed_requires_every_fixed_assertion_attributed(self):
+        self.mixed()
+        self.report["precision"]["fixed"].append("Check#unrelated()")
+        self.assertIn("unattributed_mixed_assertion", self.gate()["blockers"])
+
+    def test_mixed_cannot_waive_state_or_rollback(self):
+        self.mixed()
+        self.report["contract"]["mixed"]["state"] = {"Lib#flag": {"kind": "field"}}
+        self.report["contract"]["existing"].append("Lib#flag")
+        self.assertIn("state_change_unproven", self.gate()["blockers"])
+        self.report["precision"]["rollback"] = False
+        self.assertIn("full_rollback_unverified", self.gate()["blockers"])
+
+    def test_mixed_unbound_or_inconsistent_declaration_never_passes(self):
+        key = self.mixed()
+        self.report["contract"]["mixed"]["declarations"][key] = "drift"
+        self.assertIn("api_contract_review", self.gate()["blockers"])
+
     def test_coverage_absent_or_not_hit(self):
         evidence = self.report["intent"]["effectiveness"]
         evidence["coverage"] = "UNAVAILABLE"

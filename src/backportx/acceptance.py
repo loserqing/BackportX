@@ -9,6 +9,7 @@ from .contracts import SUCCESS
 from .effectiveness import direct_failures, is_assertion
 from .model import digest, require, Snapshot
 from .precision import resolve, suite
+from .reproducibility import diagnostic_rows, nonportable
 from .verify import save, sha
 
 VERSION = "historical-v1"
@@ -35,9 +36,14 @@ def freeze(v, baseline, contract, target, tools):
         again = replay(
             v, root / "original", label, v.libs, v.baseline / (label + "-classes")
         )
-        inventory[label] = dict(
-            status="STABLE" if old == again else "UNSTABLE", rows=old
-        )
+        if nonportable(old) or nonportable(again):
+            # Keep original raw messages in the per-run XML and error files.
+            # Never use their display-only projection as proof of equality.
+            inventory[label] = dict(status="NON_PORTABLE", rows=diagnostic_rows(old))
+        else:
+            inventory[label] = dict(
+                status="STABLE" if old == again else "UNSTABLE", rows=old
+            )
     frozen = dict(
         version=VERSION,
         contract=contract,
@@ -281,12 +287,17 @@ def decide(report, comparison, confirmed, *, qualified=False):
     methods = effectiveness.get("methods", {})
     if intent.get("test_migration", {}).get("status") != "TARGETS_AND_LEGACY_PASS":
         gaps.add("historical_fixture_unverified")
+    from .mixed import methods_bound, obligations
+
     if contract["kind"] != "REPAIR" or contract.get("expected"):
-        gaps.add("api_contract_review")
+        if not methods_bound(contract, report.get("checks", {}).get("mixed")):
+            gaps.add("api_contract_review")
+    if contract.get("mixed", {}).get("state"):
+        gaps.add("state_change_unproven")
     if effectiveness.get("coverage") != "COMPLETE":
         gaps.add("coverage_incomplete")
     unsupported = {}
-    for k in contract["existing"]:
+    for k in obligations(contract):
         row = methods.get(k, {})
         if (
             row.get("execution") != "EXECUTED"
@@ -310,6 +321,12 @@ def decide(report, comparison, confirmed, *, qualified=False):
         for record in confirmed.values()
     ):
         gaps.add("full_assertion_mismatch")
+    elif "mixed" in contract and set(proof["fixed"]) != {
+        test
+        for key in obligations(contract)
+        for test in confirmed.get(key, {}).get("matched", [])
+    }:
+        gaps.add("unattributed_mixed_assertion")
     if set(proof.get("unchanged_failures", [])) != {
         x["test"] for x in comparison["existing_failures"]
     }:
@@ -359,10 +376,13 @@ def evaluate(v, report, lock, tools):
                 [v.root / "candidate/overlay.jar", *v.libs],
                 v.baseline / (label + "-classes"),
             )
-            if rows != repeat:
+            if rows != repeat or nonportable(rows):
                 unstable.add(label)
             current[label] = rows
     comparison = matrix(frozen["plan"], original, current, unstable)
+    for label, entry in frozen["suites"].items():
+        if entry.get("status") == "NON_PORTABLE":
+            comparison["blockers"].append(label + "_non_portable")
     confirmed = confirm_bodies(v, root, frozen["plan"], report.get("intent", {}))
     require(
         sha(root / "frozen.json") == stamp

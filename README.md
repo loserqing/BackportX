@@ -1,14 +1,18 @@
 # BackportX
 
-**Bring a Java fix to an older branch. See which behavior it changes.**
+**Verify a backport against the upstream fix and the behavior your older branch still needs.**
 
 [Quick start](#quick-start) · [Verify an existing patch](#verify-an-existing-patch) · [Gson walkthrough](docs/gson.md) · [Architecture](#architecture) · [CLI reference](REFERENCE.md) · [Evaluation](EVALUATION.md) · [中文说明](README.zh-CN.md)
 
-An upstream fix changes a method that your maintenance branch has already extended. A clean cherry-pick would tell you that the lines fit. Would callers of the old overload still get the result they depend on?
+BackportX checks a patch from a maintainer or coding agent in a temporary workspace. It runs regression tests on the old code, applies the patch, and checks that rolling it back brings the failure back. The report identifies the assertions that changed, the old callers that broke and any missing evidence.
 
-BackportX takes three source trees, drafts a patch and can run the upstream and legacy tests side by side. It leaves the target untouched. You get a diff to review and a report showing exactly which tests changed outcome.
+| Task | Java | Python preview |
+| --- | --- | --- |
+| Verify a supplied patch | [Source snapshots or Git revisions](REFERENCE.md#external-patch-verification) | [Source snapshots](docs/python-verify.md) |
+| Check the historical environment | Reference JAR and optional offline Maven or Gradle build | Trusted pure Python wheel |
+| Draft a backport from three source trees | [`backportx port`](#try-your-own-change) | Unsupported |
 
-**Experimental CLI** · Apache-2.0 · Python 3.11+ · Git · JDK 17 for the demo · No model required
+**Alpha CLI** · Apache-2.0 · Python 3.11+ · Git · JDK 17 for Java · No model required
 
 ![Local demo of a successful fix, a legacy regression and an already passing target](docs/demo.gif)
 
@@ -28,7 +32,9 @@ The skill does not install the CLI or run tests when registered. With your permi
 
 ## Install the CLI manually
 
-Use Python 3.11+, Git and JDK 17. In an isolated environment, install a reviewed checkout with `python -m pip install .` or the published alpha with `python -m pip install "backportx==0.1.0a3"` from PyPI. For Git installs, pin the commit you reviewed.
+The examples below use the **current checkout**. Install it in an isolated environment with `python -m pip install .` for Java or `python -m pip install '.[python-verify]'` for both adapters. The [published PyPI alpha](https://pypi.org/project/backportx/0.1.0a3/) and pinned agent skill use an earlier build. Use the checkout for Python verification and method-level reduction.
+
+For Java, install JDK 17 and run the following checks.
 
 ```sh
 backportx setup --download --coverage
@@ -68,7 +74,23 @@ backportx verify --patch change.patch --config verification.json \
   --out out/review --trust-tests --json
 ```
 
-The verifier applies the diff in a temporary Git index. It runs no repair loop or model. Check both the exit code and the JSON decision. Exit 0 with `accepted: true` means the configured evidence passed. Exit 3 requires review. Exit 4 means verification was blocked. A coverage gap can hold a patch even when the target test passes.
+For the [Python preview](docs/python-verify.md), install the optional dependencies and prepare a Python config with separate focus, control and legacy tests. Strict acceptance also requires the original wheel and its trusted SHA-256.
+
+```sh
+python -m pip install '.[python-verify]'
+backportx verify --language python --patch change.patch --config python-review.json \
+  --out out/python-review --trust-tests --json
+```
+
+The [shared verifier](docs/verification.md) checks the submitted bytes in a temporary Git index. It never calls a model. Use a fresh output directory outside the inputs. Tests and build scripts run with your permissions.
+
+| Exit | Decision | What to inspect |
+| --- | --- | --- |
+| 0 | Configured checks passed | Confirm `accepted: true`, then review the patch and run project CI. |
+| 3 | Review required | Check `blockers`, legacy regressions and rollback evidence in `report.json`. |
+| 4 | Verification blocked | Check `reason` and the build or setup logs. |
+
+Java can also [rebuild a historical module](docs/verification.md#native-java-history-builds) or [extract a smaller candidate](docs/verification.md#one-method-level-reduction) with `--extract-minimal`. The latter writes a separate patch and verdict for eligible changes. The top-level verdict and exit code always describe the submitted patch.
 
 ## One change, three outcomes
 
@@ -134,9 +156,15 @@ The diagram shows the optional repair workflow. A normal draft runs locally. Wit
 
 In the combined repair mode, DeepSeek can inspect selected methods and propose edits. Local tools constrain the scope and the verifier makes the decision. The model cannot change the acceptance tests. Model access is opt-in and sends selected code outside your environment.
 
-## How far does it get?
+## Verification results
 
-A previous development replay compiled 30 of 48 known changes and passed strict checks on 8. A later run of the revised repair loop on five selected hard cases produced **zero new strict passes**. Those runs used different builds and answer different questions. Neither estimates success on a new project.
+In two local runs on six maintainer backports, four passed every check both times (Spring 1/3, Django 3/3). The other two needed review. All six negative fixtures were held for review or blocked. These small, selected cases measure verification of existing patches. They cannot predict how often BackportX will generate a correct fix.
+
+[Inspect the cases and remaining blockers](EVALUATION.md#independent-verification-of-maintainer-patches) · [Run the strict sample suite](docs/verification.md#strict-sample-suite)
+
+## Earlier repair experiments
+
+A previous development replay compiled 30 of 48 known changes and passed strict checks on 8. A later run of the revised repair loop on five selected hard cases produced no additional strict passes. Those runs used different builds and answer different questions. Neither estimates success on a new project.
 
 Use BackportX when you have a known upstream change, a reproducible old classpath and tests worth preserving. Multi-module builds, generated sources and undocumented caller expectations still need maintainer input.
 

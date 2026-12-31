@@ -137,7 +137,9 @@ def test_outcomes(observation, methods, errors, expected):
 
 def evaluate(v, root, tools, candidate, contract, plan, observation):
     checks = observation.get("body_checks", {})
-    keys = sorted(set(contract.get("existing", [])) | set(contract.get("expected", {})))
+    from .mixed import obligations
+
+    keys = sorted(set(obligations(contract)) | set(contract.get("expected", {})))
     evidence = dict(coverage="NOT_REQUESTED", methods={}, diagnostic_only=True)
     desc = load(v.root / "candidate-javac/bindings.json").get("methods", {})
     expected = {k: desc.get(k) for k in contract.get("expected", {})}
@@ -166,7 +168,9 @@ def evaluate(v, root, tools, candidate, contract, plan, observation):
                 if row.get("outcomes", {}).get(case) == "FAIL -> PASS"
             }
         state = classify(row, execution, direct)
-        if k in contract.get("expected", {}):
+        if k in contract.get("expected", {}) and k not in contract.get("mixed", {}).get(
+            "inherited", {}
+        ):
             state = "NEW_API_NO_BODY_CONTROL"
         evidence["methods"][k] = dict(
             execution=execution, status=state, assertions=sorted(direct)

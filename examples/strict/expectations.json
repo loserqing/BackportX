@@ -1,0 +1,6 @@
+{
+  "fixed": {"exit": 0, "verdict": "FIX_EVIDENCE", "audit": "MATCH", "rollback": true},
+  "conflict": {"exit": 3, "verdict": "LEGACY_CONFLICT", "legacy_regression": true},
+  "ineffective": {"exit": 3, "verdict": "FOCUS_FAILED"},
+  "missing_reference": {"exit": 3, "verdict": "HISTORICAL_AUDIT_REVIEW", "audit": "REVIEW", "rollback": true, "audit_required": true}
+}

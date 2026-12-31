@@ -1,6 +1,8 @@
 # BackportX 中文使用说明
 
-BackportX 帮助维护旧版 Java 分支。提供上游修改前、修改后和目标旧版三份源码，得到候选补丁。再提供旧版二进制和测试，就能看到上游改动是否生效、旧版调用方是否受影响。源目录保持不变，默认不调用模型。
+BackportX 用来复核维护者或编程智能体提交的回移补丁。它在临时工作区重现旧版问题，检查补丁能否修好目标行为、是否破坏原有功能，再撤回补丁，确认原来的失败能否重现。报告会列出发生变化的断言和仍缺少的证据。
+
+当前源码版支持 Java 和实验性的 Python 补丁验证。Java 还可以从三份源码生成回移草稿。独立验证不调用模型。PyPI 上的 0.1.0a3 和 Agent 技能锁定的是较早的版本，使用新功能请从当前仓库安装。
 
 [真实项目教程](docs/gson.zh-CN.md) · [English](README.md) · [架构图](docs/architecture.svg) · [评估记录](EVALUATION.md)
 
@@ -29,7 +31,25 @@ backportx verify --patch change.patch --config verification.json \
 
 验证器在临时 Git 索引中应用补丁，不改工作区，不调用模型或尝试替换补丁。退出码 0 且 `accepted=true` 表示通过配置的验收。3 表示需要复核，4 表示验证受阻。目标测试通过、证据不足和旧版回归需要分别判断。
 
-## 安装与试用
+Java 可通过 [原生构建配置](docs/verification.md#native-java-history-builds) 离线重建 Maven 或 Gradle 模块。可选的 [`--extract-minimal`](docs/verification.md#one-method-level-reduction) 会在满足条件时提取更小的候选并单独验收。原补丁的结论和退出码保持不变。
+
+### Python 验证预览
+
+在独立的 Python 3.11 或 3.12 环境中，从仓库根目录安装。按 [Python 输入说明](docs/python-verify.md) 准备三份源码、三组 pytest 测试和可信的旧版纯 Python wheel 及其 SHA-256。此流程无需 JDK。
+
+```sh
+python -m pip install '.[python-verify]'
+backportx verify --language python --patch change.patch --config python-review.json \
+  --out out/python-review --trust-tests --json
+```
+
+### 验证结果
+
+6 个由维护者合并的真实回移补丁中，4 个连续两轮通过全部检查（Spring 1/3，Django 3/3），另 2 个仍需复核。6 个固定反例均未放行。这组实验衡量已有补丁的验证结果，不能据此估算自动修复成功率。
+
+[逐例记录与限制](EVALUATION.md#independent-verification-of-maintainer-patches) · [复跑严格正反例](docs/verification.md#strict-sample-suite)
+
+## Java 安装与试用
 
 以下命令适用于当前开发版源码，旧版 Alpha 请使用对应发行说明。需要 macOS 或 Linux、Python 3.11 以上、Git 和 JDK 17。先检查版本。若默认 Python 过旧，请改用 `python3.11 -m venv .venv`。在仓库根目录执行。
 

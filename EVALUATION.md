@@ -1,6 +1,23 @@
 # What the alpha has demonstrated
 
-BackportX is a review and validation experiment for Java library maintainers. The [case list](samples.csv) contains public upstream commit IDs and observed outcomes, with separate columns for initial attempts and the final development replay. No upstream sources, test binaries, model transcripts or local credentials are distributed here.
+The earlier Java repair experiments in this document used a different sample set. The [case list](samples.csv) contains public upstream commit IDs and observed outcomes, with separate columns for initial attempts and the final development replay. No upstream sources, test binaries, model transcripts or local credentials are distributed here.
+
+## Independent verification of maintainer patches
+
+Two local runs checked the same six changes merged by maintainers. Each case had a known upstream change, a historical target, a patch that applied and reversed cleanly, and a regression test that failed before the fix and passed afterwards. The selected legacy tests passed on both versions. The reference labels were established independently of the CLI. The runs used the selected modules and fixtures. The projects' full CI suites were outside this experiment.
+
+| Project | Maintenance commit | Verdict in both runs |
+| --- | --- | --- |
+| Spring Framework | [`cf727bd7c`](https://github.com/spring-projects/spring-framework/commit/cf727bd7c80881864a941933fa6fb890b37de470) | `FIX_EVIDENCE` |
+| Spring Framework | [`3fa56db88`](https://github.com/spring-projects/spring-framework/commit/3fa56db88b62483183aa941d01a2a24d4fc0fcd0) | `CONTRACT_REVIEW` |
+| Spring Framework | [`2aa3b0a77`](https://github.com/spring-projects/spring-framework/commit/2aa3b0a77e5169fea203271a1ec85db64708d893) | `HISTORICAL_REVIEW` |
+| Django | [`09a1813`](https://github.com/django/django/commit/09a1813cb8de0eaf8af8d612a223532dd6254b1f) | `FIX_EVIDENCE` |
+| Django | [`6511340`](https://github.com/django/django/commit/65113401f1f6786f8a89dfcb7d0347924b317e7b) | `FIX_EVIDENCE` |
+| Django | [`64443f5`](https://github.com/django/django/commit/64443f555f362ddf0c9094f8531c3da72a753827) | `FIX_EVIDENCE` |
+
+Four submitted patches passed twice. Two required review. The concurrent map change lacked evidence about field semantics. For the bridge method change, a separate reduction retained one of three modified methods and reproduced the observed fix. The original contract still required evidence for the two omitted changes. Even the narrower diagnostic was blocked because the default JVM reported different first failures across baseline runs. No reduced candidate was accepted.
+
+The [strict fixtures](docs/verification.md#strict-sample-suite) cover a working patch and three negative cases per language. Both runs caught legacy conflicts, ineffective changes and missing reference artifacts in both languages. The CI job exercises these synthetic fixtures. The six upstream patches above were replayed locally. Each positive case accounts for one sixth of the sample. These observations are too limited to estimate general accuracy.
 
 ## Offline feedback on known maintenance changes
 

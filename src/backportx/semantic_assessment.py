@@ -161,6 +161,7 @@ def invoke(v, d, classes, libs, selector, expected, caller, scope, agent=None):
         "junit",
         [
             v.bin / "java",
+            *getattr(v, "replay_vm", ()),
             *(["-javaagent:" + str(v.cfg["agent"])] if v.cfg["agent"] else []),
             *([agent] if agent else []),
             "-Xmx448m",

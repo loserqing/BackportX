@@ -14,6 +14,9 @@ requires-python = ">=3.11"
 dependencies = ["tree-sitter==0.25.2","tree-sitter-java==0.23.5"]
 classifiers = ["Development Status :: 3 - Alpha","Programming Language :: Python :: 3"]
 
+[project.optional-dependencies]
+python-verify = ["pytest>=8,<10", "coverage>=7.6,<8", "griffe>=1.7,<2"]
+
 [project.urls]
 Homepage = "https://github.com/loserqing/BackportX"
 Repository = "https://github.com/loserqing/BackportX"

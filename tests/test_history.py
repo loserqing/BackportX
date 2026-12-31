@@ -194,3 +194,64 @@ class Control(unittest.TestCase):
                 ],
                 "NOT_COMPARABLE",
             )
+
+
+class MixedBuild(unittest.TestCase):
+    def test_rebuild_keeps_class_releases_and_refuses_binary_fallback(self):
+        import subprocess
+        from backportx.verify import Verifier, jdk
+        from backportx.history import verify_releases
+
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            src = d / "src/main/java"
+            src.mkdir(parents=True)
+            classes = d / "reference"
+            classes.mkdir()
+            for level, name, code in [
+                (8, "Base", "class Base {}"),
+                (17, "New", "record New(Base old) {}"),
+            ]:
+                f = src / (name + ".java")
+                f.write_text(code)
+                subprocess.run(
+                    [
+                        jdk() / "javac",
+                        "--release",
+                        str(level),
+                        "-cp",
+                        classes,
+                        "-d",
+                        classes,
+                        f,
+                    ],
+                    check=True,
+                )
+            with zipfile.ZipFile(d / "old.jar", "w") as z:
+                for f in classes.glob("*.class"):
+                    z.write(f, f.name)
+            for n in (1, 2):
+                out = d / str(n)
+                out.mkdir()
+                if n == 2:
+                    (src / "Base.java").unlink()
+                cfg = settings(
+                    dict(
+                        classpath=["old.jar"],
+                        rebuild=dict(module=".", reference="old.jar"),
+                    ),
+                    d,
+                )
+                v = Verifier(cfg, out)
+                v.lock = v.fingerprint()
+                code, missing, _ = v.rebuild(out)
+                if n == 1:
+                    self.assertEqual((code, missing), (0, []))
+                    cfg["rebuild"]["releases"]["Base.class"] = 17
+                    self.assertIn(
+                        "Base.class",
+                        verify_releases(cfg["rebuild"], out / "classes")[1],
+                    )
+                else:
+                    self.assertNotEqual(code, 0)
+                    self.assertIn("Base.class", missing)

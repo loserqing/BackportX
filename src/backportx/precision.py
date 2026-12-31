@@ -1,9 +1,37 @@
 """Behavioral evidence for changed tests. Never alters the delivery verdict."""
 
+from xml.etree import ElementTree as ET
 import json
 import re
 from collections import defaultdict
 from .model import Snapshot, changed, require, digest, walk, txt, name
+
+
+def helper_key(member):
+    """Match unchanged, private, unannotated helpers across generic parameter edits."""
+    if (
+        member.kind != "method"
+        or "private" not in member.flags
+        or member.node.type != "method_declaration"
+        or "@" in member.header()
+        or member.symbol.startswith("test")
+        or not member.body
+    ):
+        return None
+    params = member.node.child_by_field_name("parameters")
+
+    def erased(node):
+        if (
+            node.type == "type_arguments"
+            and params.start_byte <= node.start_byte < params.end_byte
+        ):
+            return
+        if not node.child_count:
+            yield txt(node)
+        for child in node.children:
+            yield from erased(child)
+
+    return member.owner, tuple(erased(member.node))
 
 
 def plan(control, focus):
@@ -19,6 +47,16 @@ def plan(control, focus):
     except (ValueError, UnicodeError):
         return dict(status="CANNOT_INDEX")
     delta = changed(before, after)
+    matched_helpers = {}
+    added = defaultdict(list)
+    for k, op in delta.items():
+        if op == "added" and (identity := helper_key(after.members[k])):
+            added[identity].append(k)
+    for k, op in delta.items():
+        if op == "removed" and (identity := helper_key(before.members[k])):
+            matches = added.get(identity, [])
+            if len(matches) == 1:
+                matched_helpers[k] = matches[0]
     tests = {}
     methods = defaultdict(list)
     for key, m in after.members.items():
@@ -75,10 +113,13 @@ def plan(control, focus):
             for k in before.members.keys() & after.members.keys()
             if k not in delta and after.members[k].kind == "method"
         ),
+        matched_helpers=matched_helpers,
         removed=sorted(
             k
             for k, v in delta.items()
-            if v == "removed" and before.members[k].kind == "method"
+            if v == "removed"
+            and before.members[k].kind == "method"
+            and k not in matched_helpers
         ),
         sources=[before.id, after.id],
     )
@@ -215,6 +256,28 @@ def compare(plan, old, new, pre, post, legacy, updated, paired):
     )
 
 
+def rollback_suite(folder):
+    # Absolute sites are comparable only on the exact same compiled tests.
+    # Projected source comparisons have their own method-relative site check.
+    rows = suite(folder, "focus")
+    for xml in sorted((folder / "focus-xml").glob("TEST-*.xml")):
+        for case in ET.parse(xml).iter("testcase"):
+            owner = case.get("classname")
+            key = owner + "#" + case.get("name")
+            failure = case.find("failure")
+            if failure is None or key not in rows or not rows[key][2]:
+                continue
+            frame = re.search(
+                r"(?m)^\s*at (?:[^/\s]+/)?("
+                + re.escape(owner)
+                + r"\.[^\s(]+\([^()\n]+:\d+\))",
+                failure.text or "",
+            )
+            if frame:
+                rows[key][2]["site"] = frame[1]
+    return rows
+
+
 def confirm(verifier, folder, evidence):
     """Remove just the overlay and replay the original test binaries in a fresh JVM."""
     if not evidence.get("fixed") and not evidence.get("recovered"):
@@ -227,8 +290,26 @@ def confirm(verifier, folder, evidence):
     reproduced = False
     if result["status"] == "COMPLETE":
         try:
-            reproduced = suite(dest, "focus") == suite(verifier.baseline, "focus")
-        except (OSError, ValueError, KeyError):
+            from .reproducibility import rollback_comparison
+
+            original = [rollback_suite(verifier.baseline)]
+            restored = [rollback_suite(dest)]
+            if isinstance(getattr(verifier, "observations", None), dict):
+                # Use the independently replayed pre-candidate run too. Neither
+                # a lucky first failure nor a matching test name is sufficient.
+                original.append(rollback_suite(verifier.root / "acceptance/original"))
+                repeat = folder / "rollback-repeat"
+                repeat.mkdir()
+                outcome = verifier.suite(
+                    repeat, "focus", verifier.libs, verifier.baseline / "focus-classes"
+                )
+                restored.append(
+                    rollback_suite(repeat) if outcome["status"] == "COMPLETE" else {}
+                )
+            detail = rollback_comparison(original, restored)
+            evidence = dict(evidence, rollback_evidence=detail)
+            reproduced = detail["status"] == "EXACT"
+        except (OSError, ValueError, KeyError, ET.ParseError):
             pass
     if not reproduced:
         return dict(

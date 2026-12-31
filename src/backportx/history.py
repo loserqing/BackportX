@@ -8,6 +8,17 @@ from .toolchain import class_release
 from .model import Snapshot, require, txt, name, tokens
 
 
+def top_level_classes(names):
+    return {
+        n
+        for n in names
+        if n.endswith(".class")
+        and not n.startswith("META-INF/")
+        and Path(n).name not in ("module-info.class", "package-info.class")
+        and "$" not in n
+    }
+
+
 def history(raw, base, cfg):
     spec = raw["rebuild"]
     require(isinstance(spec, dict), "expected rebuild object")
@@ -27,25 +38,22 @@ def history(raw, base, cfg):
     )
     try:
         with ZipFile(reference) as jar:
-            names = {
-                n
-                for n in jar.namelist()
-                if n.endswith(".class")
-                and not n.startswith("META-INF/")
-                and Path(n).name not in ("module-info.class", "package-info.class")
-                and "$" not in n
-            }
+            names = top_level_classes(jar.namelist())
             require(names, "empty reference module")
-            versions = set()
-            for n in names:
-                with jar.open(n) as f:
-                    header = f.read(8)
-                versions.add(class_release(header))
             require(
-                len(versions) == 1 and versions <= {6, 7, 8, 11, 17, 21},
-                "mixed or unsupported reference bytecode",
+                len(jar.namelist()) == len(set(jar.namelist())),
+                "duplicate reference entries",
             )
-            release = str(versions.pop())
+            releases = {}
+            for n in sorted(names):
+                with jar.open(n) as f:
+                    releases[n] = class_release(f.read(8))
+            versions = set(releases.values())
+            require(
+                versions <= {6, 7, 8, 11, 17, 21},
+                "unsupported reference bytecode",
+            )
+            release = str(max(versions))
             require(
                 raw.get("release", "auto") == "auto" or release == str(raw["release"]),
                 "reference bytecode disagrees with release",
@@ -70,6 +78,7 @@ def history(raw, base, cfg):
         reference=reference,
         version=version,
         expected=names,
+        releases=releases,
         deps=deps,
     )
     # No target binaries are permitted to mask a missing source or a removed class.
@@ -207,3 +216,29 @@ def selectors(files, roots):
                 units.append(child)
             selected.append(prefix + stem)
     return list(dict.fromkeys(units)), list(dict.fromkeys(selected))
+
+
+def compile_groups(spec, files, production):
+    """Group by original class version. Never put the reference on javac's path."""
+    releases = spec["releases"]
+    groups = {}
+    default = max(releases.values())
+    for path in files:
+        owner = path.relative_to(production).with_suffix(".class").as_posix()
+        release = releases.get(owner, default)
+        groups.setdefault(release, []).append(path)
+    return sorted(groups.items())
+
+
+def verify_releases(spec, classes):
+    missing, wrong = [], {}
+    for entry, expected in spec["releases"].items():
+        path = classes / entry
+        if not path.is_file():
+            missing.append(entry)
+            continue
+        with path.open("rb") as f:
+            actual = class_release(f.read(8))
+        if expected != actual:
+            wrong[entry] = dict(expected=expected, actual=actual)
+    return sorted(missing), wrong

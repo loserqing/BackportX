@@ -1,21 +1,39 @@
-"""Strict verification of one immutable, externally supplied Java diff."""
+"""Strict verification of one immutable, externally supplied diff."""
 
 import hashlib
 import json
 import os
-from pathlib import Path
 import subprocess
 import tempfile
+from argparse import Namespace
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
 
 from .model import Snapshot, require
+from .reproducibility import receipt
+from .summary import emit
 from .toolchain import digest
+from .verify import save
+
+
+def adapters():
+    from . import java_verify, python_verify
+
+    return {"java": java_verify, "python": python_verify}
 
 
 def commands(sub):
     p = sub.add_parser(
         "verify",
-        help="independently verify a Java patch without rewriting it",
+        help="independently verify a submitted patch without rewriting it",
         allow_abbrev=False,
+    )
+    p.add_argument(
+        "--language",
+        choices=tuple(adapters()),
+        default="java",
+        help="Java (default) or experimental Python snapshot verification",
     )
     p.add_argument(
         "--patch",
@@ -27,13 +45,23 @@ def commands(sub):
         "--config",
         type=Path,
         default=Path("verification.json"),
-        help="paths to environment, target_coverage and before/after/target snapshots",
+        help="verification config for the selected language",
     )
     p.add_argument(
         "--upstream",
         help="single-parent Git commit to backport (instead of three snapshots)",
     )
     p.add_argument("--target", help="Git revision of the unmodified maintenance branch")
+    p.add_argument(
+        "--native-build",
+        type=Path,
+        help="authorize a trusted offline Maven or Gradle build from this Java manifest",
+    )
+    p.add_argument(
+        "--extract-minimal",
+        action="store_true",
+        help="Java only: independently test one evidence-backed reduction without changing the submitted verdict",
+    )
     p.add_argument("--out", type=Path, required=True, help="fresh evidence directory")
     p.add_argument(
         "--trust-tests",
@@ -43,6 +71,26 @@ def commands(sub):
     p.add_argument(
         "--json", action="store_true", help="emit one versioned JSON decision to stdout"
     )
+
+
+@dataclass(frozen=True)
+class Plan:
+    """An adapter supplies the allowed production files and an evidence collector."""
+
+    scope: dict[str, str]
+    measure: Callable[[dict[str, str], dict[str, str]], dict]
+
+
+@dataclass(frozen=True)
+class Submission:
+    options: Namespace
+    cfg: dict[str, str]
+    submitted: bytes
+    prepare: Callable[["Submission", Path], Plan]
+
+    @property
+    def patch_sha256(self):
+        return hashlib.sha256(self.submitted).hexdigest()
 
 
 def configure(args, port):
@@ -56,44 +104,125 @@ def configure(args, port):
         not refs or (args.upstream and args.target),
         "provide --upstream and --target together",
     )
-    fields = {"environment", "target_coverage"}
-    if not refs:
-        fields.update(("before", "after", "target"))
     require(
-        isinstance(cfg, dict)
-        and set(cfg) == fields
-        and all(isinstance(v, str) and v for v in cfg.values()),
-        "expected config paths: " + ", ".join(sorted(fields)),
+        not getattr(args, "native_build", None) or args.language == "java",
+        "--native-build is Java-only",
     )
-    paths = {k: args.config.resolve().parent / v for k, v in cfg.items()}
-    # Resolve linked manifests before interpreting their relative tool paths.
-    paths["target_coverage"] = paths["target_coverage"].resolve()
-    # Use the real port parser's defaults. No model, generation or retry switches
-    # can be supplied via the external interface.
-    inputs = {
-        k: paths.get(k, args.config.resolve()) for k in ("before", "after", "target")
-    }
-    params = port.parse_args(
-        [f"--{k}={v}" for k, v in inputs.items()]
-        + [
-            f"--verify={paths['environment']}",
-            f"--target-coverage={paths['target_coverage']}",
-            f"--out={args.out}",
-            "--trust-tests",
-            "--repair",
-            "--historical-acceptance",
-            "--historical-audit",
-            "--semantic-assessment",
-            "--complete-evidence",
-        ]
+    require(
+        not getattr(args, "extract_minimal", False) or args.language == "java",
+        "--extract-minimal is Java-only",
     )
-    params.command = "verify"
-    params.json = args.json
-    params.summary = not args.json
-    params.submitted = args.patch.read_bytes()
-    params.patch_sha256 = hashlib.sha256(params.submitted).hexdigest()
-    params.revisions = (args.upstream, args.target) if refs else None
-    return params
+    adapter = adapters()[getattr(args, "language", "java")]
+    params = adapter.configure(args, cfg, port)
+    require(
+        all(
+            not args.out.resolve().is_relative_to(p.resolve())
+            for p in params.inputs.values()
+        ),
+        "output must be outside every source and test input",
+    )
+    return Submission(params, cfg, args.patch.read_bytes(), adapter.prepare)
+
+
+def check_gates(report, patch_sha256):
+    require(
+        report.get("model_calls") == 0 and report.get("patch_sha256") == patch_sha256,
+        "external verification input drift",
+    )
+    if report.get("accepted"):
+        gate, audit = report["historical_acceptance"], report["historical_audit"]
+        require(
+            report["status"] in {"FIX_EVIDENCE", "API_EVIDENCE"}
+            and report["compiled"] is True
+            and gate["accepted"] is True
+            and gate["blockers"] == []
+            and not gate.get("conflicts")
+            and audit["status"] == "MATCH"
+            and audit["blockers"] == []
+            and not audit.get("regressions"),
+            "strict evidence missing",
+        )
+
+
+def validate(report, patch_sha256):
+    """Every adapter can veto a candidate. No adapter can bypass these gates."""
+    check_gates(report, patch_sha256)
+    require(report.get("release") is False, "verification cannot authorize release")
+    require(isinstance(report.get("accepted"), bool), "missing adapter decision")
+    if not report["accepted"]:
+        return
+    proof = report["precision"]
+    require(
+        report.get("candidate")
+        and report["api"] == "OK"
+        and report["historical_acceptance"]["status"] in {"PASS", "VERIFIED"}
+        and not proof.get("control_regressions")
+        and proof["rollback"] is True
+        and proof["fixed"]
+        and proof["legacy_regressions"] == [],
+        "strict evidence missing",
+    )
+
+
+def evaluate(params, out, language):
+    """Use the same Git round trip, verifier and release veto for each submission."""
+    plan = params.prepare(params, out)
+    applied = apply_sources(plan.scope, params.submitted)
+    restored = apply_sources(applied, params.submitted, reverse=True)
+    require(restored == plan.scope, "reverse application did not restore the baseline")
+    data = plan.measure(applied, restored)
+    validate(data, params.patch_sha256)
+    data["language"] = language
+    observations = data.pop("observations", None)
+    if observations:
+        record = receipt(language, data, observations)
+        save(out / "observations.json", record)
+        data["observations_sha256"] = digest(out / "observations.json")
+    return data
+
+
+def run(args, port):
+    """Run exactly one external candidate. Only this boundary can emit success."""
+    out = None
+    params = None
+    args.summary = not args.json
+    try:
+        params = configure(args, port)
+        args.patch_sha256 = params.patch_sha256
+        args.out.mkdir(parents=True, exist_ok=False)
+        out = args.out.resolve()
+        data = evaluate(params, out, args.language)
+        require(
+            json.loads(args.config.read_bytes()) == params.cfg
+            and args.patch.read_bytes() == params.submitted,
+            "verification input changed",
+        )
+        save(out / "report.json", data)
+    except Exception as exc:
+        from .precision import next_step
+
+        reason = str(exc)
+        if args.language == "python" and isinstance(exc, ImportError):
+            reason = "install backportx[python-verify] in the active environment"
+        data = dict(
+            getattr(params.options, "diagnostics", {}) if params else {},
+            status="BLOCKED",
+            reason=reason[:350],
+            language=args.language,
+            accepted=False,
+            release=False,
+            patch_sha256=getattr(args, "patch_sha256", None),
+        )
+        data["next_step"] = next_step(data)
+        if out:
+            try:
+                save(out / "report.json", data)
+            except OSError:
+                out = None
+        emit(data, args, out, error=True)
+        return 4
+    emit(data, args, out)
+    return 0 if data["accepted"] else 3
 
 
 def git(cwd, *args, data=b""):
@@ -151,13 +280,13 @@ def snapshots(upstream, target):
     )
 
 
-def apply(target, patch):
+def apply_sources(original, patch, *, reverse=False):
     """Git's cached application cannot write any patch path into a checkout."""
     require(patch.strip(), "empty patch")
     with tempfile.TemporaryDirectory() as tmp:
         git(tmp, "init", "-q", "--bare", "--template=")
         index = bytearray()
-        for name, source in target.sources.items():
+        for name, source in original.items():
             require(
                 ".git" not in Path(name.lower()).parts
                 and "/src/test/" not in "/" + name,
@@ -166,22 +295,31 @@ def apply(target, patch):
             oid = git(tmp, "hash-object", "-w", "--stdin", data=source.encode()).strip()
             index.extend(b"100644 " + oid + b"\t" + name.encode() + b"\0")
         git(tmp, "update-index", "-z", "--index-info", data=index)
-        git(tmp, "apply", "--cached", "--whitespace=nowarn", "-", data=patch)
+        flags = ["--reverse"] if reverse else []
+        git(tmp, "apply", "--cached", "--whitespace=nowarn", *flags, "-", data=patch)
         rows = git(tmp, "ls-files", "--stage", "-z").decode().split("\0")
         blobs = {}
         for row in filter(None, rows):
             meta, name = row.split("\t", 1)
             mode, oid, stage = meta.split()
             require(
-                mode == "100644" and stage == "0" and name in target.sources,
+                mode == "100644" and stage == "0" and name in original,
                 "out-of-scope path or mode: " + name,
             )
             blobs[name] = oid
-        require(blobs.keys() == target.sources.keys(), "removed or renamed source")
+        require(blobs.keys() == original.keys(), "removed or renamed source")
         sources = {
             p: git(tmp, "cat-file", "blob", v).decode() for p, v in blobs.items()
         }
-    require(sources != target.sources, "empty diff")
+    require(sources != original, "empty diff")
+    return sources
+
+
+def apply(target, patch):
+    return candidate_snapshot(target, apply_sources(target.sources, patch))
+
+
+def candidate_snapshot(target, sources):
     candidate = Snapshot(sources)
     removed = sorted(target.members.keys() - candidate.members.keys())
     require(not removed, "removed legacy members: " + ", ".join(removed)[:300])
@@ -202,11 +340,7 @@ def check_binding(args, folder, target, candidate, report):
             digest(folder / "candidate/overlay.jar") == report["artifact"],
             "compiled candidate drift",
         )
-    require(
-        hashlib.sha256(args.submitted).hexdigest() == report["patch_sha256"]
-        and report.get("model_calls") == 0,
-        "external verification input drift",
-    )
+    check_gates(report, hashlib.sha256(args.submitted).hexdigest())
     if report.get("accepted"):
         initial = json.loads((folder / "baseline/legacy.json").read_bytes())
         final = json.loads((folder / "candidate/legacy.json").read_bytes())
@@ -216,18 +350,7 @@ def check_binding(args, folder, target, candidate, report):
             "lost legacy test",
         )
 
-        gate = report["historical_acceptance"]
-        audit = report["historical_audit"]
-        require(
-            report["status"] in {"FIX_EVIDENCE", "API_EVIDENCE"}
-            and report["compiled"]
-            and gate["accepted"]
-            and gate["blockers"] == []
-            and audit["status"] == "MATCH"
-            and audit["blockers"] == []
-            and not audit["regressions"],
-            "strict evidence missing",
-        )
+        require(not report["historical_audit"]["regressions"], "audit regression")
     require(
         digest(folder / "acceptance/frozen.json")
         == report["applicability"]["frozen_sha256"],
@@ -245,10 +368,12 @@ def decision(data, args, folder):
         regressions = sorted(set(observed).union(regressions or []))
     return dict(
         schema="backportx.verify/v1",
+        **({"minimal": data["minimal"]} if "minimal" in data else {}),
         verdict=data["status"],
         accepted=data.get("accepted") is True,
         patch_sha256=getattr(args, "patch_sha256", None),
         candidate=data.get("candidate"),
+        observations_sha256=data.get("observations_sha256"),
         compiled=data.get("compiled"),
         target_fixes=p.get("fixed"),
         rollback=p.get("rollback"),

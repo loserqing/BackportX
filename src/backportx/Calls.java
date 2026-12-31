@@ -61,6 +61,49 @@ public class Calls extends TreePathScanner<Void, Void> {
             default: throw new IllegalArgumentException("Unsupported signature");
         }
     }
+    String signature(ExecutableElement method) {
+        var args = method.getParameters().stream().map(a -> descriptor(a.asType())).collect(Collectors.joining());
+        return "(" + args + ")" + descriptor(method.getReturnType());
+    }
+
+    // Query javac, including default interface methods. Never infer inheritance
+    // from @Override text, an erased method name or a passing test.
+    public Void visitClass(ClassTree node, Void p) {
+        if (!Boolean.getBoolean("backportx.dispatch")) return super.visitClass(node, p);
+        var symbol = trees.getElement(getCurrentPath());
+        if (!(symbol instanceof TypeElement)) return super.visitClass(node, p);
+        var owner = (TypeElement) symbol;
+        var elements = task.getElements();
+        var types = task.getTypes();
+        var binary = elements.getBinaryName(owner);
+        var members = elements.getAllMembers(owner);
+        for (var parent : types.directSupertypes(owner.asType())) {
+            var base = types.asElement(parent);
+            if (!(base instanceof TypeElement)) continue;
+            for (var member : elements.getAllMembers((TypeElement) base)) {
+                if (member.getKind() != ElementKind.METHOD) continue;
+                var flags = member.getModifiers();
+                if (flags.contains(Modifier.STATIC) || flags.contains(Modifier.ABSTRACT) ||
+                    !(flags.contains(Modifier.PUBLIC) || flags.contains(Modifier.PROTECTED))) continue;
+                var inherited = (ExecutableElement) member;
+                var origin = elements.getBinaryName((TypeElement) member.getEnclosingElement());
+                var key = binary + "#" + member.getSimpleName() + signature(inherited);
+                for (var method : members) {
+                    if (method.getKind() != ElementKind.METHOD ||
+                        !method.getSimpleName().equals(member.getSimpleName())) continue;
+                    if (method.equals(inherited)) {
+                        System.out.println("INHERITED\t" + key + "\t" + origin);
+                    } else if (method.getEnclosingElement().equals(owner) &&
+                            elements.overrides((ExecutableElement) method, inherited, owner) &&
+                            signature((ExecutableElement) method).equals(signature(inherited))) {
+                        System.out.println("OVERRIDES\t" + key + "\t" + origin);
+                    }
+                }
+            }
+        }
+        return super.visitClass(node, p);
+    }
+
     public Void visitMethod(MethodTree node, Void p) {
         var path=getCurrentPath();
         var symbol = trees.getElement(path);
@@ -77,8 +120,7 @@ public class Calls extends TreePathScanner<Void, Void> {
                 return super.visitMethod(node,p);
             }
             if (!ctor && e.getKind()!=ElementKind.METHOD) return super.visitMethod(node,p);
-            var args=e.getParameters().stream().map(a->descriptor(a.asType())).collect(Collectors.joining());
-            var desc="("+args+")"+descriptor(e.getReturnType());
+            var desc=signature(e);
             System.out.println((ctor ? "CTOR\t" : "METHOD\t")+position(path)+"\t"+desc);
         }
         return super.visitMethod(node,p);
@@ -116,8 +158,37 @@ public class Calls extends TreePathScanner<Void, Void> {
         if (fixtures) record();
         return super.visitMemberReference(n,p);
     }
-    public Void visitIdentifier(IdentifierTree n, Void p) { field(); return super.visitIdentifier(n,p); }
-    public Void visitMemberSelect(MemberSelectTree n, Void p) { field(); return super.visitMemberSelect(n,p); }
+    // Optional import provenance for isolated method projections. Use javac's
+    // selected declaration, including the actual overload of a static import.
+    final boolean references = Boolean.getBoolean("backportx.references");
+    void reference() {
+        if (!references) return;
+        var path = getCurrentPath();
+        var symbol = trees.getElement(path);
+        String qualified, identity;
+        if (symbol instanceof TypeElement) {
+            var type = (TypeElement) symbol;
+            qualified = type.getQualifiedName().toString();
+            if (qualified.isEmpty()) return;
+            identity = "type:" + task.getElements().getBinaryName(type);
+        } else if (symbol != null && symbol.getModifiers().contains(Modifier.STATIC)
+                && symbol.getEnclosingElement() instanceof TypeElement
+                && (symbol instanceof ExecutableElement || symbol instanceof VariableElement)) {
+            var owner = (TypeElement) symbol.getEnclosingElement();
+            qualified = owner.getQualifiedName() + "." + symbol.getSimpleName();
+            identity = task.getElements().getBinaryName(owner) + "#" + symbol.getSimpleName()
+                + ":" + (symbol instanceof ExecutableElement ?
+                    signature((ExecutableElement) symbol) : descriptor(symbol.asType()));
+        } else return;
+        String start = position(path);
+        var unit = path.getCompilationUnit();
+        long end = trees.getSourcePositions().getEndPosition(unit, path.getLeaf());
+        if (end < 0 || start.equals("-")) return;
+        System.out.println("REF\t" + start + ":" + sources.get(unit)[(int) end]
+                + "\t" + qualified + "\t" + identity);
+    }
+    public Void visitIdentifier(IdentifierTree n, Void p) { reference(); field(); return super.visitIdentifier(n,p); }
+    public Void visitMemberSelect(MemberSelectTree n, Void p) { reference(); field(); return super.visitMemberSelect(n,p); }
     public Void visitMethodInvocation(MethodInvocationTree n, Void p) { record(); return super.visitMethodInvocation(n,p); }
     public Void visitNewClass(NewClassTree n, Void p) { record(); return super.visitNewClass(n,p); }
 

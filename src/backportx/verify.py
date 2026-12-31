@@ -1,11 +1,12 @@
 """Compile trusted Java inputs. JUnit suites and test-support code run with user permissions."""
 
 import json
-import hashlib
 import os
 import re
 import shutil
 import subprocess
+import tempfile
+from contextlib import nullcontext
 import zipfile
 from collections import Counter
 from pathlib import Path
@@ -20,10 +21,11 @@ from .toolchain import (
     call_bindings,
 )
 from .model import require
+from .reproducibility import diagnostic_rows, fingerprint, junit_noise
 from .delivery import select_release, compiler_for, paired_evidence
 from .probes import differential
 from .contracts import missing_methods_only, SUCCESS, bindings, api_proof, api_verdict
-from .history import history, materialize, selectors
+from .history import history, materialize, selectors, compile_groups, verify_releases
 
 
 def load(p):
@@ -179,6 +181,7 @@ def settings(raw, base):
 class Verifier:
     def __init__(self, config, root):
         self.cfg = config
+        self.observations = None  # populated only during external verification
         self.root = root.resolve()
         self.bin = jdk()
         self.compiler = self.bin / "javac"
@@ -251,8 +254,10 @@ class Verifier:
         *,
         helper=False,
         verbose=False,
+        release=None,
     ):
-        out.mkdir()
+        out.mkdir(exist_ok=release is not None)
+        level = "17" if tests or helper else str(release or self.cfg["release"])
         paths = self.cfg["sources"] if tests else []
         return command(
             folder,
@@ -266,13 +271,9 @@ class Verifier:
                 "-proc:none",
                 "-encoding",
                 "UTF-8",
-                *(
-                    ["-parameters"]
-                    if tests or helper or int(self.cfg["release"]) >= 8
-                    else []
-                ),
+                *(["-parameters"] if int(level) >= 8 else []),
                 "--release",
-                "17" if tests or helper else self.cfg["release"],
+                level,
                 "-d",
                 out,
                 "-sourcepath",
@@ -348,34 +349,45 @@ class Verifier:
 
         locked = inventory()
         report = folder / (label + "-xml")
-        status, log = command(
-            folder,
-            label,
-            [
-                self.bin / "java",
-                *(
-                    ["-javaagent:" + str(self.cfg["agent"])]
-                    if self.cfg["agent"]
-                    else []
-                ),
-                *([coverage_agent] if coverage_agent else []),
-                "-Xmx448m",
-                "-ea",
-                "-Duser.language=en",
-                "-Duser.country=US",
-                "-Djava.io.tmpdir=" + str(folder),
-                "-Dfile.encoding=UTF-8",
-                "-cp",
-                cp([classes, *libs, *self.cfg["resources"]]),
-                "org.junit.platform.console.ConsoleLauncher",
-                "execute",
-                "--details=summary",
-                "--disable-ansi-colors",
-                "--fail-if-no-tests",
-                "--reports-dir=" + str(report),
-                *["--select-class=" + n for n in names],
-            ],
+        # Keep the output path length out of JVM temp filenames and avoid
+        # sharing temporary files between independent test executions.
+        independent = getattr(self, "observations", None) is not None
+        workspace = (
+            tempfile.TemporaryDirectory(prefix="bpx-")
+            if independent
+            else nullcontext(folder)
         )
+        with workspace as work:
+            temp_root = Path(work).resolve()
+            status, log = command(
+                folder,
+                label,
+                [
+                    self.bin / "java",
+                    *getattr(self, "replay_vm", ()),
+                    *(
+                        ["-javaagent:" + str(self.cfg["agent"])]
+                        if self.cfg["agent"]
+                        else []
+                    ),
+                    *([coverage_agent] if coverage_agent else []),
+                    "-Xmx448m",
+                    "-ea",
+                    "-Duser.language=en",
+                    "-Duser.country=US",
+                    "-Djava.io.tmpdir=" + str(temp_root),
+                    "-Dfile.encoding=UTF-8",
+                    "-cp",
+                    cp([classes, *libs, *self.cfg["resources"]]),
+                    "org.junit.platform.console.ConsoleLauncher",
+                    "execute",
+                    "--details=summary",
+                    "--disable-ansi-colors",
+                    "--fail-if-no-tests",
+                    "--reports-dir=" + str(report),
+                    *["--select-class=" + n for n in names],
+                ],
+            )
         require(locked == inventory(), "test bytecode changed while executing " + label)
         cases = {}
         ids = {}
@@ -398,17 +410,35 @@ class Verifier:
                         typ
                     ]
                     if typ != "skipped":
+                        message = elem.get("message", "")
                         errors[key] = dict(
                             type=elem.get("type", ""),
-                            message=elem.get("message", "")[:400],
-                            full_message_sha256=hashlib.sha256(
-                                elem.get("message", "").encode()
-                            ).hexdigest(),
+                            message=message[:400],
+                            full_message_sha256=fingerprint(message),
                         )
+                        if independent:
+                            noise = junit_noise(
+                                message, temp_root, case.get("classname")
+                            )
+                            if noise:
+                                errors[key]["nonportable"] = noise
                     break
         save(folder / (label + "-ids.json"), ids)
         save(folder / (label + ".json"), cases)
         save(folder / (label + "-errors.json"), errors)
+        if independent and folder.is_relative_to(self.root):
+            stage = folder.relative_to(self.root).as_posix()
+            if stage in (
+                "candidate",
+                "candidate/rollback",
+                "candidate/rollback-repeat",
+                "acceptance/candidate",
+                "acceptance/original",
+            ):
+                rows = {
+                    k: (ids[k], outcome, errors.get(k)) for k, outcome in cases.items()
+                }
+                self.observations[stage + "/" + label] = diagnostic_rows(rows)
         counts = dict(Counter(cases.values()))
         complete = bool(cases) and status in (0, 1) and (status == 0) == (not errors)
         if not all(
@@ -450,8 +480,17 @@ class Verifier:
         files, touched, skipped = materialize(spec, folder, target, candidate)
         require(self.fingerprint() == self.lock, "production inputs changed")
         classes = folder / "classes"
-        code = self.compile(folder, "compile", files, classes, spec["deps"])
-        missing = sorted(n for n in spec["expected"] if not (classes / n).is_file())
+        groups = compile_groups(spec, files, folder / "production")
+        require(not classes.exists(), "historical output must be fresh")
+        for i, (level, units) in enumerate(groups):
+            label = "compile" if len(groups) == 1 else f"compile-{level}"
+            libs = ([classes] if i else []) + spec["deps"]
+            code = self.compile(folder, label, units, classes, libs, release=level)
+            if code:
+                break
+        missing, wrong = verify_releases(spec, classes)
+        if wrong and not code:
+            code = 1
         save(
             folder / "rebuild.json",
             dict(
@@ -462,6 +501,9 @@ class Verifier:
                 reference=sha(spec["reference"]),
                 excluded=skipped,
                 missing=missing,
+                bytecode_mismatches=wrong,
+                expected_by_release=dict(Counter(spec["releases"].values())),
+                compile_groups={level: len(units) for level, units in groups},
                 exit=code,
                 source_sha={
                     f.relative_to(folder / "production").as_posix(): sha(f)
@@ -480,6 +522,7 @@ class Verifier:
             command,
             self.bin / "java",
             self.compiler,
+            dispatch=getattr(self, "dispatch", False),
         )
         save(self.root / label / "bindings.json", result)
         return result
@@ -790,6 +833,18 @@ class Verifier:
                 compiled,
             )
             save(folder / "api-proof.json", proof)
+        elif contract and "mixed" in contract:
+            from .mixed import check
+
+            declarations = contract["mixed"]["declarations"]
+            owners = sorted({k.partition("#")[0] for k in declarations})
+            before = self.signatures(folder, "api-before", self.libs, owners)
+            after = self.signatures(folder, "api-after", libs, owners)
+            bound = bindings(
+                {"expected": declarations}, target, candidate, before, after, compiled
+            )
+            proof = check(contract, bound, candidate_bindings, target, candidate)
+            save(folder / "mixed-proof.json", proof)
         legacy = (
             self.suite(folder, "legacy", libs, self.baseline / "legacy-classes")
             if base["legacy"]["status"] == "COMPLETE"
@@ -811,7 +866,7 @@ class Verifier:
         )
         if (
             self.cfg.get("paired_tests")
-            and contract["kind"] == "REPAIR"
+            and (contract["kind"] == "REPAIR" or "mixed" in contract)
             and focus["status"] == base["focus"]["status"] == "COMPLETE"
         ):
             probe = folder / "paired"
@@ -889,6 +944,8 @@ class Verifier:
 
 
 def judge(b, d, baseline, legacy, focus, api, contract=None, proof=None):
+    from .mixed import methods_bound
+
     contract = contract or {"kind": "REPAIR"}
     checks = {}
     for label, new in [("legacy", legacy), ("focus", focus)]:
@@ -942,7 +999,9 @@ def judge(b, d, baseline, legacy, focus, api, contract=None, proof=None):
         status = "FOCUS_UNVERIFIED"
     elif contract["kind"] == "NEW_API":
         status = api_verdict(proof, passed(focus))
-    elif contract["kind"] != "REPAIR":
+    elif contract["kind"] != "REPAIR" and (
+        not methods_bound(contract, proof) or contract["mixed"].get("state")
+    ):
         status = "CONTRACT_REVIEW"
     elif not passed(focus):
         status = "FOCUS_FAILED"
@@ -957,7 +1016,7 @@ def judge(b, d, baseline, legacy, focus, api, contract=None, proof=None):
     else:
         status = "NO_DELTA"
     if proof is not None:
-        checks["new_api"] = proof
+        checks["mixed" if "mixed" in contract else "new_api"] = proof
     return dict(
         status=status,
         checks=checks,

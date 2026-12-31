@@ -13,4 +13,6 @@ The repository distributes BackportX under [Apache-2.0](LICENSE). Install depend
 
 [Python metadata](pyproject.toml) pins the parser packages. The [japicmp installer](tools/install_japicmp.py) checks the digest in [toolchain.py](src/backportx/toolchain.py). The [demo](examples/demo.py) verifies the JUnit JAR. Both accept a local file. This checkout includes no external JARs, project snapshots from the evaluation, or hosted model credentials.
 
+The optional Python verifier uses pytest for test execution, coverage.py for execution evidence and Griffe for API comparison. The [strict sample suite](docs/verification.md#strict-sample-suite) also uses wheel to build a local reference artifact.
+
 Advanced workflows can use additional tools such as Maven Resolver, JaCoCo, PIT and RefactoringMiner. See the [reference](REFERENCE.md) for setup and the [handling guide](SECURITY.md) before enabling external services or test execution.

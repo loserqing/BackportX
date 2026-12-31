@@ -1,10 +1,11 @@
 """Offline reference-module rebuild for supplemental historical verification."""
 
+from collections import Counter
 from copy import copy, deepcopy
 import re
 from zipfile import ZipFile, BadZipFile
 
-from .history import history, source_map
+from .history import history, source_map, top_level_classes
 from .model import Snapshot, require, walk, txt
 from .port import package_owner
 from .verify import save, sha, typename
@@ -65,26 +66,34 @@ def reconstruct(v, target):
             w.cfg,
         )
         w.lock = w.fingerprint()
-        code, missing, _ = w.rebuild(out)
+        if "native" in w.cfg:
+            from .native_build import rebuild
+
+            data["builder"] = w.cfg["native"]["tool"].name
+            code, missing, _ = rebuild(w, out)
+        else:
+            code, missing, _ = w.rebuild(out)
         spec = w.cfg["rebuild"]
         classes = out / "classes"
-        compiled = {
-            p.relative_to(classes).as_posix()
-            for p in classes.rglob("*.class")
-            if "$" not in p.name
-            and p.name not in ("module-info.class", "package-info.class")
-        }
+        compiled = top_level_classes(
+            p.relative_to(classes).as_posix() for p in classes.rglob("*.class")
+        )
         data.update(
             reference=sha(jar),
             module=str(module),
             release=w.cfg["release"],
             expected=len(spec["expected"]),
+            expected_by_release=dict(Counter(spec["releases"].values())),
             compiled=len(compiled),
             unmatched=sorted(compiled ^ spec["expected"]),
             exit=code,
         )
         require(
-            not code and not missing and compiled == spec["expected"],
+            not code,
+            "historical compilation or class version check failed, see rebuild.json",
+        )
+        require(
+            not missing and compiled == spec["expected"],
             "reference class inventory differs",
         )
         require(w.fingerprint() == w.lock, "historical sources changed")

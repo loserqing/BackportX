@@ -36,6 +36,8 @@ backportx init --before ../before --after ../after --target ../old \
 
 ## External patch verification
 
+Java is the default. Use `--language python` for [Python snapshot verification](docs/python-verify.md). Both adapters follow the [same verification workflow](docs/verification.md) and return `backportx.verify/v1`. The Java input formats below apply to Java only.
+
 Use 0.1.0a3 or later for a **pre-existing Java production diff**. First set up coverage with `backportx setup --download --coverage`. Prepare the old branch's classes, dependencies, trusted upstream focus/control tests and old legacy tests as in [Prepare a verification run](#prepare-a-verification-run). Include the full old test source root in `sources` for historical reconstruction. Use `backportx doctor --verify environment.json --target-coverage PATH` to check tools. Run only trusted inputs in isolation. Executing the patch and tests grants them your process permissions.
 
 ### Snapshot mode
@@ -59,6 +61,11 @@ backportx verify --config verification.json --patch change.patch \
   --out out/review --trust-tests --json
 ```
 
+For Java modules that rely on Maven or Gradle to generate or package classes, add
+`--native-build build.json` to opt into a [native historical build](docs/verification.md#native-java-history-builds).
+This runs trusted project scripts in a temporary copy and requires a prepared offline cache.
+The external patch, reference JAR and independent checks are still required.
+
 ### Local Git mode
 
 For a repository-root patch, keep only `environment` and `target_coverage` in the config. In a local repository containing both revisions run:
@@ -72,9 +79,11 @@ The upstream revision must have one parent. The target is the unmodified base of
 
 ### Decision contract
 
-Both modes require a new output directory. The verifier applies the submitted diff once using Git's temporary bare index. Scope is limited to edits of existing, aligned production Java files. File additions, renames, test edits, mode changes and removal of indexed legacy members (including private members) are unsupported. A scope refusal makes no claim about runtime compatibility.
+Both Java modes require a new output directory. The verifier applies the submitted diff in a temporary Git index and checks that reversing it restores the original source bytes. Scope is limited to edits of existing, aligned production Java files. File additions, renames, test edits, mode changes and removal of indexed legacy members (including private members) are unsupported. A scope refusal makes no claim about runtime compatibility.
 
-The command enables semantic assessment, coverage, historical acceptance, historical audit and evidence completion. It cannot generate a replacement patch, select a different candidate, or call a model. Assessment can stop early if the target already satisfies the tests. Do not infer that an untested submission is safe.
+For Java tests that enumerate reflected methods, see [runtime evidence and the extra default JVM check](docs/verification.md#reflection-order-in-forked-tests). A `RUNTIME_REVIEW` verdict blocks acceptance.
+
+The command enables semantic assessment, coverage, historical acceptance, historical audit and evidence completion. It never substitutes a different patch for the submitted one or calls a model. With the optional Java flag `--extract-minimal`, it can write and independently check one [method-level reduction](docs/verification.md#one-method-level-reduction). The exit code and top-level verdict still describe the submitted patch. Assessment can stop early if the target already satisfies the tests. Do not infer that an untested submission is safe.
 
 With `--json`, read the single stdout object even on a nonzero result. Command syntax errors use argparse exit 2. Treat malformed output or a missing report as inconclusive. Omit `--json` for a human summary.
 
@@ -83,6 +92,7 @@ With `--json`, read the single stdout object even on a nonzero result. Command s
 | `schema` | `backportx.verify/v1`. Consumers should ignore unknown fields. |
 | `verdict`, `accepted` | Require both exit 0 and true for acceptance. Exit 3 needs review. Exit 4 indicates a blocked verification. |
 | `patch_sha256`, `candidate` | SHA-256 of the submitted bytes and digest of the candidate source map. The normalized candidate.patch may have different diff headers. |
+| `observations_sha256` | SHA-256 of `observations.json` when available. Compare [repeated runs](docs/verification.md#repeating-verification) on the same inputs and runtime. |
 | `compiled`, `target_fixes`, `rollback` | Candidate build result, fixed target test IDs and full rollback evidence. Null means unavailable. |
 | `legacy_regressions`, `audit_regressions` | Old test regressions and audit findings by group. Absence of observations cannot establish completeness. |
 | `acceptance`, `audit`, `blockers` | Historical decisions and unmet checks. Avoid classifying an unavailable build as a behavioral failure. |
@@ -245,7 +255,7 @@ Set `release` for production compilation and `target_jvm` to the oldest required
 | 0 | API_EVIDENCE | Every new method has a matching old-runtime missing-method error and a passing assertion on the candidate. All selected suites and compatibility checks passed. |
 | 3 | TARGETS_ALREADY_PASS, ALREADY_APPLIED or other assessment stops | Inspect applicability.json. A passing baseline alone does not establish source equality. |
 | 3 | JVM_REVIEW, JVM_INCOMPATIBLE | Bytecode version increased without a declared JVM, or exceeds the deployment target |
-| 3 | API_DRIFT_REVIEW, API_UNVERIFIED, CONTRACT_REVIEW | Shared failure signatures, insufficient evidence or a mixed change require review |
+| 3 | API_DRIFT_REVIEW, API_UNVERIFIED, CONTRACT_REVIEW | Shared failure signatures, insufficient evidence or unresolved [mixed contracts](docs/verification.md#mixed-java-contracts) require review |
 | 3 | RUNTIME_DELTA, NO_DELTA, BASELINE_NOT_COMPILABLE | An exception disappeared, no failure distinguished the versions, or upstream tests did not compile on the old binary |
 | 3 | LEGACY_CONFLICT, FOCUS_FAILED, API_REVIEW or other verification stops | Review the report, failing IDs, and logs before proceeding |
 | 4 | BLOCKED | Invalid input, unresolved mapping, model refusal, or environment error |

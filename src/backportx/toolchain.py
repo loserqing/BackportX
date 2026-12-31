@@ -59,7 +59,17 @@ def read_lock(path):
 
 
 def call_bindings(
-    folder, snapshot, release, libs, run, java, compiler=None, *, fixture_roots=None
+    folder,
+    snapshot,
+    release,
+    libs,
+    run,
+    java,
+    compiler=None,
+    *,
+    fixture_roots=None,
+    dispatch=False,
+    references=False,
 ):
     folder.mkdir()
     src = folder / "source"
@@ -112,6 +122,8 @@ def call_bindings(
         [
             java,
             "-Xmx512m",
+            *(["-Dbackportx.dispatch=true"] if dispatch else []),
+            *(["-Dbackportx.references=true"] if references else []),
             Path(__file__).with_name("Calls.java"),
             release,
             os.pathsep.join(map(str, libs)),
@@ -135,7 +147,20 @@ def call_bindings(
     bindings = {}
     methods = {}
     constructors = {}
+    extra = {"inherited": {}, "overrides": {}} if dispatch else {}
+    if references:
+        extra["references"] = {}
     for line in rows:
+        if references and line.startswith("REF\t"):
+            _, site, qualified, identity = line.split("\t")
+            extra["references"][site] = (qualified, identity)
+            continue
+        if dispatch and line.startswith(("INHERITED\t", "OVERRIDES\t")):
+            kind, signature, owner = line.split("\t")
+            origins = extra[kind.lower()].setdefault(signature, [])
+            if owner not in origins:
+                origins.append(owner)
+            continue
         if line.startswith(("METHOD\t", "CTOR\t")):
             _, where, desc = line.split("\t")
             if where in declarations:
@@ -153,7 +178,9 @@ def call_bindings(
             continue
         _, site, where, signature = line.split("\t", 3)
         bindings[site] = dict(declaration=declarations.get(where), signature=signature)
-    return dict(status="OK", calls=bindings, methods=methods, constructors=constructors)
+    return dict(
+        status="OK", calls=bindings, methods=methods, constructors=constructors, **extra
+    )
 
 
 def owner(n, roots):

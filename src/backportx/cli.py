@@ -1,26 +1,26 @@
 """BackportX command-line interface."""
 
 import argparse
-from zipfile import BadZipFile
-from xml.etree.ElementTree import ParseError
 import json
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from xml.etree.ElementTree import ParseError
+from zipfile import BadZipFile
 
-from . import external, onboarding
-from .summary import emit, show
+from . import external, java_verify, onboarding
 from .assistant import DeepSeek
-from .precision import next_step
-from .contracts import SUCCESS, classify
-from .model import Snapshot, read_sources, require, changed
-from .lineage import describe
-from .port import align, diff, generate
+from .contracts import SUCCESS
 from .history import source_map
-from .toolchain import japicmp_path, JAPICMP_SHA, digest, resolve_maven
-from .verify import command
-from .verify import preflight, Verifier, jdk, load, save, settings
+from .java_verify import evaluate_attempt as evaluate_attempt
+from .lineage import describe
+from .model import Snapshot, changed, read_sources, require
+from .port import generate
+from .precision import next_step
+from .summary import emit, show
+from .toolchain import JAPICMP_SHA, digest, japicmp_path, resolve_maven
+from .verify import command, jdk, preflight, save
 
 
 def catalog(items):
@@ -42,190 +42,6 @@ def catalog(items):
     return result
 
 
-def evaluate_attempt(
-    args,
-    out,
-    verifier,
-    history,
-    target,
-    candidate,
-    info,
-    contract,
-    assistant,
-    baseline,
-    readiness,
-    acceptance_lock,
-    evidence=None,
-):
-    from . import acceptance
-
-    patch = diff(target.sources, candidate.sources)
-    require(patch, "empty diff")
-    (out / "candidate.patch").write_bytes(patch.encode())
-    save(out / "plan.json", info)
-    save(
-        out / "dependencies.json",
-        {
-            key: info[key]
-            for key in (
-                "api_gaps",
-                "api_mapping",
-                "prerequisite_edges",
-                "inferred",
-                "graph",
-            )
-        },
-    )
-    result = dict(
-        status="REVIEW",
-        contract=contract,
-        accepted=False,
-        candidate=candidate.id,
-        release=False,
-        model_receipts=assistant.receipts if assistant else [],
-        model_calls=assistant.calls if assistant else 0,
-    )
-    if args.verify:
-        result["baseline"] = baseline
-        result["readiness"] = readiness
-        result.update(
-            verifier.evaluate(candidate, baseline, out / "candidate", target, contract)
-        )
-    migrated = history if history and history.record.get("status") else None
-    if migrated:
-        result["history"] = migrated.record
-    if (history or args.isolate_targets) and result.get("compiled"):
-        from .witness import measure, provider_tests
-
-        if migrated:
-            result["provider_tests"] = provider_tests(
-                verifier, migrated, target, supplemental=args.historical_audit
-            )
-        result["intent"] = measure(
-            verifier, history, result, target, candidate, args.target_coverage
-        )
-        require(
-            verifier.fingerprint() == verifier.lock
-            and digest(out / "candidate/overlay.jar") == result["artifact"]
-            and all(digest(p) == h for p, h in verifier.test_lock.items()),
-            "changed verification inputs",
-        )
-    if migrated and not args.historical_audit:
-        if result["accepted"]:
-            result.update(
-                behavior=result["status"],
-                status="PREREQUISITE_REVIEW",
-                accepted=False,
-            )
-    retained = [
-        *info.get("retained_paths", []),
-        *(
-            item
-            for step in info.get("steps", [])
-            for item in step.get("retained_paths", [])
-        ),
-    ]
-    if retained:
-        result["semantic_review"] = retained
-        if result["accepted"]:
-            result.update(
-                behavior=result["status"], status="SEMANTIC_REVIEW", accepted=False
-            )
-    if args.evidence and result.get("compiled"):
-        from .evidence import run_evidence
-
-        try:
-            result["evidence"] = run_evidence(
-                verifier,
-                out / "candidate",
-                target,
-                candidate,
-                args.evidence.resolve(),
-            )
-        except (
-            ValueError,
-            OSError,
-            KeyError,
-            TypeError,
-            ParseError,
-            BadZipFile,
-        ) as exc:
-            result["evidence"] = dict(status="UNAVAILABLE", reason=str(exc)[:240])
-        require(
-            verifier.fingerprint() == verifier.lock
-            and digest(out / "candidate/overlay.jar") == result["artifact"],
-            "changed inputs after diagnostics",
-        )
-    if args.historical_acceptance:
-        result["historical_acceptance"] = decision = acceptance.evaluate(
-            verifier, result, acceptance_lock, args.target_coverage
-        )
-        if (
-            not args.historical_audit
-            and result["accepted"]
-            and not decision["accepted"]
-        ):
-            result.update(status="HISTORICAL_REVIEW", accepted=False)
-    if args.historical_audit:
-        from .historical_audit import evaluate
-
-        audit = evaluate(
-            verifier, result, target, candidate, args.target_coverage, history
-        )
-        result["historical_audit"] = audit
-        if (
-            history
-            and result.get("compiled")
-            and not getattr(verifier, "composed", False)
-        ):
-            from . import fixture_recovery
-
-            fixture_recovery.evaluate(verifier, result)
-            from . import api_migration
-
-            api_migration.evaluate(
-                verifier, history, target, candidate, result, args.target_coverage
-            )
-            local = getattr(args, "offline_lifecycle", None)
-            if local or getattr(args, "deepseek_lifecycle", None):
-                from . import lifecycle
-
-                lifecycle.evaluate(
-                    verifier,
-                    history,
-                    target,
-                    candidate,
-                    result,
-                    args.target_coverage,
-                    (local or args.deepseek_lifecycle).resolve(),
-                    None if local else args.model,
-                    acceptance_lock,
-                )
-        if migrated:
-            from .qualification import finalize
-
-            decision = finalize(verifier, result, target, candidate, migrated)
-            if result["accepted"] and "prerequisite_review" in decision["blockers"]:
-                result.update(
-                    behavior=result["status"],
-                    status="PREREQUISITE_REVIEW",
-                    accepted=False,
-                )
-        if result["accepted"] and not decision["accepted"]:
-            result.update(status="HISTORICAL_REVIEW", accepted=False)
-        if audit["blockers"] and result["accepted"]:
-            result.update(status="HISTORICAL_AUDIT_REVIEW", accepted=False)
-    if args.historical_audit:
-        from .conditions import check
-
-        check(verifier, target, candidate, result)
-    if evidence:
-        evidence.check(out, result)
-    result["next_step"] = next_step(result)
-    save(out / "report.json", result)
-    return result
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="backportx",
@@ -235,7 +51,9 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="command", required=True)
     onboarding.commands(sub)
     external.commands(sub)
-    view = sub.add_parser("show", help="summarize an existing output directory or report.json")
+    view = sub.add_parser(
+        "show", help="summarize an existing output directory or report.json"
+    )
     view.add_argument("path", type=Path)
     resolver = sub.add_parser(
         "resolve", help="lock Maven runtime dependencies from explicit coordinates"
@@ -250,7 +68,11 @@ def main(argv=None):
     )
     resolver.add_argument("--out", required=True, type=Path)
     port = sub.add_parser("port", help="generate a candidate and optionally verify it")
-    port.add_argument("--summary", action="store_true", help="print a human summary instead of terminal JSON, preserving report.json and exit codes")
+    port.add_argument(
+        "--summary",
+        action="store_true",
+        help="print a human summary instead of terminal JSON, preserving report.json and exit codes",
+    )
     for key in ["before", "after", "target", "out"]:
         port.add_argument("--" + key, required=True, type=Path)
     port.add_argument(
@@ -407,14 +229,8 @@ def main(argv=None):
         help="With --deepseek-lifecycle: trace trusted classes, allow the existing classpath Byte Buddy agent on Mockito self-attach errors and send measured production differences for a bounded correction and at most one follow-up for a verified null regression.",
     )
     args = parser.parse_args(argv)
-    submitted = args.command == "verify"
-    if submitted:
-        try:
-            args = external.configure(args, port)
-        except (OSError, ValueError, TypeError) as error:
-            failed = dict(status="BLOCKED", reason=str(error)[:350], accepted=False)
-            emit(failed, args, None, error=True)
-            return 4
+    if args.command == "verify":
+        return external.run(args, port)
     if args.command == "show":
         return show(args.path)
     if args.command in ("init", "setup") or (
@@ -660,7 +476,7 @@ def main(argv=None):
             output = out
             out = output / "initial"
             out.mkdir()
-        before, after, old = external.snapshots(*args.revisions) if submitted and args.revisions else [
+        before, after, old = [
             read_sources(p) for p in (args.before, args.after, args.target)
         ]
         relocations = {}
@@ -674,27 +490,13 @@ def main(argv=None):
             before, after, relocations = mine(
                 before, after, old, args.refactorings.resolve(), out / "refactoring"
             )
-        left, right, moves = align(before, after, old)
-        contract = classify(left, right)
-        save(out / "contract.json", contract)
-        pre, post = Snapshot(left), Snapshot(right)
-        target = Snapshot({path: old[path] for path in left})
-        save(
-            out / "dependencies.json",
-            dict(api_gaps=describe(pre, post, target, changed(pre, post))),
+        pre, post, target, moves, contract = java_verify.aligned(
+            before, after, old, out
         )
-        if submitted:
-            submitted_candidate = external.apply(target, args.submitted)
         production = None
         bindings = None
         if args.verify:
-            verifier = Verifier(
-                settings(load(args.verify), args.verify.resolve().parent), out
-            )
-            require(
-                not args.isolate_targets or "rebuild" not in verifier.cfg,
-                "isolated tests require a classpath build",
-            )
+            verifier = java_verify.runner(args, out)
             if args.history:
                 from .ancestry import History
 
@@ -728,117 +530,26 @@ def main(argv=None):
                 )
             baseline = verifier.prepare()
             if args.historical_acceptance:
-                from . import acceptance
-
-                acceptance_lock = acceptance.freeze(
-                    verifier, baseline, contract, target, args.target_coverage
+                acceptance_lock, assessment, evidence, result = java_verify.freeze(
+                    args, out, verifier, baseline, contract, pre, post, target, history
                 )
-                from .applicability import assess as assess_patch
-
-                assessment = assess_patch(
-                    acceptance_lock[0],
-                    pre,
-                    post,
-                    target,
-                    verifier.baseline,
-                    out / "acceptance/original",
-                )
-                assessment["frozen_sha256"] = acceptance_lock[1]
-                if args.semantic_assessment:
-                    from .semantic_assessment import run as semantic_check
-
-                    observations = semantic_check(
-                        verifier,
-                        acceptance_lock[0],
-                        (pre, post, target),
-                        history,
-                        args.target_coverage.resolve(),
-                    )
-                    if args.repair:
-                        from .repair_evidence import Evidence
-
-                        evidence = Evidence(
-                            verifier,
-                            observations,
-                            (pre, post, target),
-                            acceptance_lock[1],
-                            acceptance_lock[0],
-                        )
-                    assessment["semantics"] = {
-                        k: observations[k]
-                        for k in (
-                            "status",
-                            "diagnostic_only",
-                            "reason",
-                            "signals",
-                            "next_step",
-                        )
-                        if k in observations
-                    }
-                    require(
-                        digest(out / "acceptance/frozen.json") == acceptance_lock[1]
-                        and verifier.fingerprint() == verifier.lock
-                        and all(digest(p) == h for p, h in verifier.test_lock.items()),
-                        "changed semantic assessment inputs",
-                    )
-                save(out / "applicability.json", assessment)
-                if (
-                    args.assess_only
-                    or assessment["status"] == "ALREADY_APPLIED"
-                    or (args.repair and assessment["status"] == "TARGETS_ALREADY_PASS")
-                ):
-                    require(
-                        digest(out / "acceptance/frozen.json") == acceptance_lock[1]
-                        and verifier.fingerprint() == verifier.lock
-                        and all(digest(p) == h for p, h in verifier.test_lock.items()),
-                        "changed applicability inputs",
-                    )
-                    result = dict(
-                        status=assessment["status"],
-                        stage="applicability",
-                        applicability=assessment,
-                        accepted=False,
-                        release=False,
-                        contract=contract,
-                        baseline=baseline,
-                        model_calls=0,
-                        next_step=assessment["next_step"],
-                    )
-                    save(out / "report.json", result)
+                if result:
                     if output:
                         save(output / "report.json", result)
                     emit(result, args, out, ascii_only=True)
                     return 3
-            if args.historical_audit:
-                from .audit_environment import reconstruct
-
-                reconstruct(verifier, target)
-                from . import semantic_agent
-
-                feasibility = semantic_agent.assess(
-                    acceptance_lock[0], verifier.rebuild_info
-                )
-                save(out / "feasibility.json", feasibility)
-                if history:
-                    fixture_recovery.freeze(verifier, history, post, baseline)
-            verifier.legacy_bindings = verifier.bind("target-javac", target)
-            compiler = verifier.bind("upstream-javac", post)
-            if args.historical_audit:
-                from .conditions import freeze as freeze_conditions
-                from .model import digest as source_digest
-
-                verifier.condition_plan = freeze_conditions(
-                    pre, post, target, verifier.legacy_bindings, compiler
-                )
-                verifier.condition_stamp = source_digest(verifier.condition_plan)
-                save(out / "conditions-frozen.json", verifier.condition_plan)
-            bindings = compiler.get("calls")
-            from .readiness import assess
-
-            readiness = assess(
-                post, contract, compiler, baseline, args.prerequisite, pre
+            bindings, readiness, feasibility = java_verify.bindings(
+                args,
+                out,
+                verifier,
+                baseline,
+                contract,
+                pre,
+                post,
+                target,
+                history,
+                acceptance_lock,
             )
-            save(out / "readiness.json", readiness)
             if "rebuild" in verifier.cfg or args.deepseek:
                 status = preflight(baseline)
                 if args.deepseek and readiness["blockers"]:
@@ -897,15 +608,7 @@ def main(argv=None):
             return result
 
         unresolved = None
-        if submitted:
-            candidate = submitted_candidate
-            info = dict(
-                api_gaps=describe(pre, post, target, changed(pre, post)),
-                api_mapping=[], prerequisite_edges=[], inferred=[], graph=None,
-                operations=changed(target, candidate), candidate=candidate.id,
-                patch_sha256=args.patch_sha256,
-            )
-        elif history and readiness["missing_api_types"]:
+        if history and readiness["missing_api_types"]:
             from .migration import migrate
             from .port import package_owner
 
@@ -945,66 +648,25 @@ def main(argv=None):
                 candidate = None
         info["relocations"] = relocations
 
-        def verify_attempt(folder, runner, repo, original, draft, metadata):
-            evaluated = evaluate_attempt(
-                args,
-                folder,
-                runner,
-                repo,
-                original,
-                draft,
-                metadata,
-                contract,
-                assistant,
-                baseline,
-                readiness,
-                acceptance_lock,
-                evidence,
-            )
-            if args.historical_platform:
-                from . import historical_platform
-
-                extra = historical_platform.diagnose(runner, original, args.build_deps)
-                if extra:
-                    evaluated["platform_replay"] = extra
-                    save(folder / "report.json", evaluated)
-            if args.historical_audit:
-                from .test_dependencies import diagnose
-
-                diagnostic = diagnose(runner, evaluated, pre, post, original, draft)
-                if diagnostic:
-                    evaluated["test_dependencies"] = diagnostic
-                    save(folder / "report.json", evaluated)
-            if args.complete_evidence and evidence:
-                from .proof_completion import complete
-
-                complete(
-                    runner,
-                    evidence,
-                    evaluated,
-                    (pre, post, target),
-                    draft,
-                    args.target_coverage.resolve(),
-                    repo,
-                    args.behavior_history,
-                )
-                save(folder / "report.json", evaluated)
-            return evaluated
-
+        verify_attempt = java_verify.attempts(
+            args,
+            pre,
+            post,
+            target,
+            contract,
+            assistant,
+            baseline,
+            readiness,
+            acceptance_lock,
+            evidence,
+        )
         if not unresolved:
             result = verify_attempt(out, verifier, history, target, candidate, info)
         if args.repair:
             from .rescope import retry, route
 
             planner = None
-            if submitted:
-                selected = result
-                trace = dict(action="EXTERNAL_ONLY", selected="initial", attempts=1)
-                result.update(applicability=assessment, patch_sha256=args.patch_sha256)
-                if result["status"] == "HISTORICAL_AUDIT_REVIEW":
-                    result["next_step"] = "REVIEW_HISTORICAL_AUDIT"
-                external.check_binding(args, out, target, candidate, result)
-            elif unresolved:
+            if unresolved:
                 trace = dict(
                     action="INITIAL_CONFLICT",
                     attempts=0,
@@ -1069,6 +731,8 @@ def main(argv=None):
                         thinking=args.thinking,
                     )
 
+                from . import semantic_agent
+
                 revised = semantic_agent.search(
                     make_client,
                     build,
@@ -1105,13 +769,7 @@ def main(argv=None):
                     *meta.get("receipts", []),
                 ]
             folder = output / trace["selected"]
-            for artifact in (
-                "candidate.patch",
-                "plan.json",
-                "dependencies.json",
-                "contract.json",
-            ):
-                shutil.copyfile(folder / artifact, output / artifact)
+            java_verify.export(folder, output)
             if trace["selected"] == "composed":
                 support_patch = folder / "test-support.patch"
                 require(
@@ -1125,8 +783,6 @@ def main(argv=None):
             result["applicability"] = assessment
             save((output or out) / "report.json", result)
         emit(result, args, output or out)
-        if submitted:
-            return 0 if result["accepted"] else 3
         return 0 if result["status"] in SUCCESS | {"REVIEW"} else 3
     except (
         ValueError,

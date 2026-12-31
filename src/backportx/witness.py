@@ -182,16 +182,45 @@ def restore_body(target, candidate, key):
 def probe_bodies(v, root, plan, target, candidate, contract):
     from .migration import compile_trial
 
+    from .mixed import obligations, slot
+    from .rollback_dependencies import restore
+
     results = {}
-    keys = contract.get("existing", [])
+    keys = obligations(contract)
     if len(keys) > 8:
         return dict(status="BUDGET_EXCEEDED")
     for i, k in enumerate(keys):
-        projected = restore_body(target, candidate, k)
+        inherited = contract.get("mixed", {}).get("inherited", {}).get(k)
+        if inherited:
+            member = candidate.members.get(k)
+            if not member or k in target.members:
+                results[k] = dict(status="MISSING_OVERRIDE")
+                continue
+            # Remove only this override, leaving the JVM to dispatch to the ancestor.
+            projected = apply_edits(
+                candidate,
+                [(member.path, member.node.start_byte, member.node.end_byte, "")],
+            )
+        else:
+            projected = restore_body(target, candidate, k)
         if projected is None:
             results[k] = dict(status="NO_ALIGNED_BODY")
             continue
         label = "body-" + str(i)
+        if inherited:
+            # Other candidate edits may have redirected the inherited implementation.
+            fallback = v.bind("intent/" + label + "-javac", projected)
+            signature = slot(k, inherited["descriptor"])
+            if fallback.get("inherited", {}).get(signature) != [inherited["origin"]]:
+                results[k] = dict(status="INHERITED_DISPATCH_UNCONFIRMED")
+                continue
+        dependencies = []
+        if not inherited:
+            try:
+                projected, dependencies = restore(v, root, label, target, projected, k)
+            except (ValueError, OSError) as exc:
+                results[k] = dict(status="RESTORE_UNRESOLVED", reason=str(exc)[:180])
+                continue
         check = compile_trial(v, root, label, projected.sources)
         if not check["compiled"]:
             results[k] = dict(status="RESTORE_NOT_COMPILABLE")
@@ -216,6 +245,8 @@ def probe_bodies(v, root, plan, target, candidate, contract):
             plan, suite(root / "full", "focus"), first, suite(root / "repeat", "focus")
         )
         results[k] = dict(row, folder=label)
+        if dependencies:
+            results[k]["restored_references"] = dependencies
     return results
 
 
