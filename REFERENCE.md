@@ -112,7 +112,7 @@ To undo a project installation, revert the installation commit or remove just th
 
 #### Manual copy and CLI provenance
 
-Review the entire skill directory, including [the wheel lock](skills/java-backport-verification/requirements.txt), before enabling it. Use the directory from this checkout for the current instructions. The published 0.1.0a3 wheel contains an older copy of the skill. Preserve local customizations when copying into the **maintenance project**.
+Review the entire skill directory, including [the wheel lock](skills/java-backport-verification/requirements.txt), before enabling it. Use the directory from this checkout for the current instructions. The skill bundled inside a distribution pins a previously published wheel. For the latest reviewed wheel lock, use the skill from the main branch. Preserve local customizations when copying into the **maintenance project**.
 
 ```sh
 : "${PROJECT:?Set PROJECT to the maintenance repository root}"
@@ -149,11 +149,11 @@ Use `port --assess-only --verify env.json --trust-tests` with the usual source a
 
 For trusted sources, add `--semantic-assessment --target-coverage tools/evidence.json` to replay selected tests on the upstream before, upstream after and legacy implementations. These observations never authorize delivery.
 
-Alpha 0.1.0a3 · [Historical single-module rebuilds and test controls (Chinese)](HISTORY.md). The evaluation table describes the earlier alpha.
+BackportX 0.1.0 · [Historical single-module rebuilds and test controls (Chinese)](HISTORY.md). The evaluation table describes the earlier alpha.
 
 **A Java backport assistant for maintainers of older release branches.** Generate a reviewable patch from an upstream change, preserve local declarations and run the result against old binaries and independent JUnit suites.
 
-Experimental alpha · Apache-2.0 · Python 3.11+ · Git · JDK 17+ for verification
+Experimental CLI · Apache-2.0 · Python 3.11+ · Git · JDK 17+ for verification
 
 [中文说明](README.zh-CN.md) · [Evaluation and limitations](EVALUATION.md) · [Handling code and reports](SECURITY.md)
 

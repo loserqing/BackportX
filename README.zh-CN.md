@@ -2,7 +2,7 @@
 
 BackportX 用来复核维护者或编程智能体提交的回移补丁。它在临时工作区重现旧版问题，检查补丁能否修好目标行为、是否破坏原有功能，再撤回补丁，确认原来的失败能否重现。报告会列出发生变化的断言和仍缺少的证据。
 
-当前源码版支持 Java 和实验性的 Python 补丁验证。Java 还可以从三份源码生成回移草稿。独立验证不调用模型。PyPI 上的 0.1.0a3 和 Agent 技能锁定的是较早的版本，使用新功能请从当前仓库安装。
+0.1.0 支持 Java 和实验性的 Python 补丁验证。Java 还可以从三份源码生成回移草稿。独立验证不调用模型。在 Python 3.11 以上的独立环境中运行 `python -m pip install "backportx==0.1.0"` 即可安装 [PyPI 发行版](https://pypi.org/project/backportx/0.1.0/)。如需 Python 验证，改用 `python -m pip install "backportx[python-verify]==0.1.0"`。
 
 [真实项目教程](docs/gson.zh-CN.md) · [English](README.md) · [架构图](docs/architecture.svg) · [评估记录](EVALUATION.md)
 
@@ -51,7 +51,7 @@ backportx verify --language python --patch change.patch --config python-review.j
 
 ## Java 安装与试用
 
-以下命令适用于当前开发版源码，旧版 Alpha 请使用对应发行说明。需要 macOS 或 Linux、Python 3.11 以上、Git 和 JDK 17。先检查版本。若默认 Python 过旧，请改用 `python3.11 -m venv .venv`。在仓库根目录执行。
+以下示例需要对应版本的仓库源码。需要 macOS 或 Linux、Python 3.11 以上、Git 和 JDK 17。先检查版本。若默认 Python 过旧，请改用 `python3.11 -m venv .venv`。在仓库根目录执行。
 
 ```sh
 python3 --version

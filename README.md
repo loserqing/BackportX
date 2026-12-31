@@ -12,7 +12,7 @@ BackportX checks a patch from a maintainer or coding agent in a temporary worksp
 | Check the historical environment | Reference JAR and optional offline Maven or Gradle build | Trusted pure Python wheel |
 | Draft a backport from three source trees | [`backportx port`](#try-your-own-change) | Unsupported |
 
-**Alpha CLI** · Apache-2.0 · Python 3.11+ · Git · JDK 17 for Java · No model required
+**CLI 0.1.0** · Apache-2.0 · Python 3.11+ · Git · JDK 17 for Java · No model required
 
 ![Local demo of a successful fix, a legacy regression and an already passing target](docs/demo.gif)
 
@@ -32,7 +32,7 @@ The skill does not install the CLI or run tests when registered. With your permi
 
 ## Install the CLI manually
 
-The examples below use the **current checkout**. Install it in an isolated environment with `python -m pip install .` for Java or `python -m pip install '.[python-verify]'` for both adapters. The [published PyPI alpha](https://pypi.org/project/backportx/0.1.0a3/) and pinned agent skill use an earlier build. Use the checkout for Python verification and method-level reduction.
+Install [BackportX 0.1.0](https://pypi.org/project/backportx/0.1.0/) in a fresh Python 3.11+ environment with Git. Use `python -m pip install "backportx==0.1.0"` for Java or `python -m pip install "backportx[python-verify]==0.1.0"` for both adapters. The Python preview also works without a JDK. The demo scripts and fixtures below require the repository checkout.
 
 For Java, install JDK 17 and run the following checks.
 
@@ -44,7 +44,7 @@ backportx verify --help
 
 ## Quick start
 
-Use Python 3.11+, Git and a JDK 17 on macOS or Linux. Check the interpreter first. If the default Python is older, use e.g. `python3.11 -m venv .venv`. Set `JAVA_HOME` if necessary. Start at the checkout root. These commands target this development checkout. The earlier Alpha release has its own instructions.
+Use Python 3.11+, Git and a JDK 17 on macOS or Linux. Check the interpreter first. If the default Python is older, use e.g. `python3.11 -m venv .venv`. Set `JAVA_HOME` if necessary. Start at the checkout root. Use the checkout matching the version you intend to evaluate.
 
 ```sh
 python3 --version
