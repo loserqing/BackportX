@@ -1,8 +1,8 @@
 # Approved PyPI wheels only. Install with --only-binary=:all: --require-hashes.
 # BackportX publisher verified via PyPI attestations: loserqing/BackportX,
-# publish.yml, environment pypi, commit 3c2fcd8e7e7f508d25b2f84e46494a78f8e70087.
-backportx==0.1.0a3 \
-    --hash=sha256:e86936b2b8986fd0ac8bf9cc219b981843832c9d1180329bc2cd8785e1b7d7ea
+# publish.yml, environment pypi, commit 9116a39d1de94705280eadad49d1ce135503a99a.
+backportx==0.1.0 \
+    --hash=sha256:8f42a22ccda1d38e173d50f516d001331d0506fd74299be08dab36ce104f3212
 tree-sitter==0.25.2 \
     --hash=sha256:0628671f0de69bb279558ef6b640bcfc97864fe0026d840f872728a86cd6b6cd \
     --hash=sha256:0c8b6682cac77e37cfe5cf7ec388844957f48b7bd8d6321d0ca2d852994e10d5 \
