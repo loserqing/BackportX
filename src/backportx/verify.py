@@ -113,7 +113,10 @@ def settings(raw, base):
                 "invalid or missing path " + str(p),
             )
             if key in ("focus", "legacy", "support", "control"):
-                require(p.is_file() and p.suffix == ".java", "expected Java file")
+                require(
+                    p.is_file() and p.suffix in (".java", ".kt"),
+                    "expected Java file or Kotlin test",
+                )
         result[key] = paths
     if raw.get("classpath_lock"):
         lock = (base / raw["classpath_lock"]).resolve()
@@ -150,6 +153,9 @@ def settings(raw, base):
         )
         result["agent"] = jar
     result["production"] = []
+    from . import kotlin
+
+    kotlin.configure(raw, base, result)
     if raw.get("test_compiler"):
         from .testbridge import ECJ_SHA
 
@@ -211,7 +217,8 @@ class Verifier:
                 self.support.extend(found)
 
     def configure(self, snapshot):
-        if not self.cfg["legacy"] and self.cfg["sources"]:
+        inferred = not self.cfg["legacy"] and bool(self.cfg["sources"])
+        if inferred:
             from .testbridge import discover
 
             found = discover(snapshot, self.cfg["sources"], set(self.cfg["focus"]))
@@ -220,8 +227,32 @@ class Verifier:
                 dict(legacy=list(map(str, found)), inferred=True),
             )
             self.cfg["legacy"] = found
+        from . import kotlin
+
+        self.kotlin_index = kotlin.index(
+            self,
+            [p for label in ("legacy", "control", "focus") for p in self.cfg[label]],
+            self.root / "kotlin",
+        )
+        if inferred:
+            for p, record in self.kotlin_index.items():
+                if p not in self.cfg["legacy"]:
+                    continue
+                owners = {k.split("#")[0].split("$")[0] for k in record["tests"]}
+                require(
+                    any(
+                        ".".join(p.relative_to(r).with_suffix("").parts) in owners
+                        for r in self.cfg["sources"]
+                        if p.is_relative_to(r)
+                    ),
+                    "Kotlin discovery requires an exact package and class match",
+                )
         release = select_release(self.cfg, snapshot)
         self.compiler = compiler_for(self.bin, self.cfg, release)
+        # Reproduce the reference's debugging attributes. Do not rewrite exceptions.
+        from .runtime_contract import reference_debug
+
+        self.debug_locals = reference_debug(self, snapshot)
         self.cfg["production"].append(self.compiler)
         if self.compiler.parent != self.bin.resolve():
             launcher = self.compiler.resolve().with_name("java")
@@ -235,6 +266,7 @@ class Verifier:
             self.root / "toolchain.json",
             dict(
                 compiler=str(self.compiler),
+                debug_locals=self.debug_locals,
                 requested=self.cfg["release"],
                 release=release,
                 target_jvm=self.cfg.get("target_jvm"),
@@ -259,6 +291,14 @@ class Verifier:
         out.mkdir(exist_ok=release is not None)
         level = "17" if tests or helper else str(release or self.cfg["release"])
         paths = self.cfg["sources"] if tests else []
+        if tests and any(p.suffix == ".kt" for p in files):
+            from . import kotlin
+
+            code = kotlin.compile_tests(self, folder, label, files, out, libs)
+            files = [p for p in files if p.suffix != ".kt"]
+            if code or not files:
+                return code
+            libs = [out, *libs]
         return command(
             folder,
             label,
@@ -267,6 +307,11 @@ class Verifier:
                 "-J-Duser.language=en",
                 "-J-Duser.country=US",
                 "-J-Xmx448m",
+                *(
+                    ["-g"]
+                    if not tests and not helper and getattr(self, "debug_locals", False)
+                    else []
+                ),
                 *(["-Xdiags:verbose"] if verbose else []),
                 "-proc:none",
                 "-encoding",
@@ -288,6 +333,9 @@ class Verifier:
         files = self.cfg[label]
         if not files:
             return dict(status="NO_TESTS")
+        kt_files = [p for p in files if p.suffix == ".kt"]
+        files = [p for p in files if p.suffix != ".kt"]
+        kt_cases = {}
         if "rebuild" in self.cfg or (
             self.cfg["sources"]
             and any(
@@ -305,7 +353,22 @@ class Verifier:
             )
         else:
             names = [typename(f) for f in files]
-        if self.cfg.get("restore_fixtures"):
+        if kt_files:
+            from . import kotlin
+
+            kt_cases = kotlin.declarations(self.kotlin_index, kt_files)
+            owners = sorted({k.split("#")[0].split("$")[0] for k in kt_cases})
+            require(not set(names).intersection(owners), "conflicting JVM test classes")
+            names = [*names, *owners]
+            save(
+                folder / (label + "-selectors.json"),
+                dict(
+                    files=list(map(str, files + kt_files)),
+                    classes=names,
+                    kotlin=sorted(kt_cases),
+                ),
+            )
+        if files and self.cfg.get("restore_fixtures"):
             from .readiness import restore
 
             extras, staged = restore(
@@ -317,6 +380,7 @@ class Verifier:
                     dict(sources=list(map(str, extras)), staged=staged),
                 )
             files = [*files, *extras]
+        files = [*files, *kt_files]
         classes = reuse or folder / (label + "-classes")
         if not reuse:
             # Only add frozen sources to this exact suite. Never select helper classes as tests.
@@ -423,6 +487,17 @@ class Verifier:
                             if noise:
                                 errors[key]["nonportable"] = noise
                     break
+        if kt_cases:
+            from .kotlin import observed
+
+            missing = observed(kt_cases, ids)
+            if missing:
+                save(folder / (label + "-missing-kotlin.json"), missing)
+                return dict(
+                    status="TEST_LAUNCH_ERROR",
+                    reason="unobserved Kotlin declarations",
+                    missing=missing,
+                )
         save(folder / (label + "-ids.json"), ids)
         save(folder / (label + ".json"), cases)
         save(folder / (label + "-errors.json"), errors)
@@ -540,7 +615,13 @@ class Verifier:
         b.mkdir()
         from .precision import plan
 
-        self.target_tests = plan(self.cfg["control"], self.cfg["focus"])
+        pair = self.cfg["control"], self.cfg["focus"]
+        if all(pair) and any(p.suffix == ".kt" for group in pair for p in group):
+            from .kotlin import extend_plan
+
+            self.target_tests = extend_plan(self.kotlin_index, *pair)
+        else:
+            self.target_tests = plan(*pair)
         save(b / "target-tests.json", self.target_tests)
         self.lock = self.fingerprint()
         if "rebuild" in self.cfg:

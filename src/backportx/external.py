@@ -53,6 +53,16 @@ def commands(sub):
     )
     p.add_argument("--target", help="Git revision of the unmodified maintenance branch")
     p.add_argument(
+        "--build-deps",
+        type=Path,
+        help="approved Maven lock for offline Java historical compilation only",
+    )
+    p.add_argument(
+        "--restore-build",
+        type=Path,
+        help="recover the historical module and offline native builder from a trusted pinned release manifest",
+    )
+    p.add_argument(
         "--native-build",
         type=Path,
         help="authorize a trusted offline Maven or Gradle build from this Java manifest",
@@ -61,6 +71,10 @@ def commands(sub):
         "--extract-minimal",
         action="store_true",
         help="Java only: independently test one evidence-backed reduction without changing the submitted verdict",
+    )
+    p.add_argument(
+        "--require-patch-sha256",
+        help="pin the reviewed patch digest in a trusted CI job",
     )
     p.add_argument("--out", type=Path, required=True, help="fresh evidence directory")
     p.add_argument(
@@ -112,6 +126,15 @@ def configure(args, port):
         not getattr(args, "extract_minimal", False) or args.language == "java",
         "--extract-minimal is Java-only",
     )
+    if getattr(args, "restore_build", None):
+        require(args.language == "java", "--restore-build is Java-only")
+        require(
+            not args.native_build and not args.build_deps,
+            "choose exactly one historical builder",
+        )
+    if getattr(args, "build_deps", None):
+        require(args.language == "java", "--build-deps is Java-only")
+        require(not args.native_build, "use the native cache or --build-deps, not both")
     adapter = adapters()[getattr(args, "language", "java")]
     params = adapter.configure(args, cfg, port)
     require(
@@ -130,6 +153,10 @@ def check_gates(report, patch_sha256):
         "external verification input drift",
     )
     if report.get("accepted"):
+        require(
+            not report.get("private_removals"),
+            "private removal needs independent review",
+        )
         gate, audit = report["historical_acceptance"], report["historical_audit"]
         require(
             report["status"] in {"FIX_EVIDENCE", "API_EVIDENCE"}
@@ -181,6 +208,26 @@ def evaluate(params, out, language):
     return data
 
 
+def recovery(action, message):
+    """Return advice only. Never retry, change inputs or grant acceptance."""
+    return dict(action=action, retry_unchanged=False, message=message)
+
+
+def gate(report, patch_sha256, *, blocked=False):
+    """Only the live verifier can provide this decision. No agent output is consumed."""
+    passed = not blocked and report.get("accepted") is True
+    if passed:
+        validate(report, patch_sha256)
+        require(report.get("observations_sha256"), "missing observations")
+    return dict(
+        schema="backportx.gate/v1",
+        decision="PASS" if passed else "HOLD",
+        exit_code=0 if passed else 4 if blocked else 3,
+        patch_sha256=patch_sha256,
+        merge_authorized=False,
+    )
+
+
 def run(args, port):
     """Run exactly one external candidate. Only this boundary can emit success."""
     out = None
@@ -189,6 +236,11 @@ def run(args, port):
     try:
         params = configure(args, port)
         args.patch_sha256 = params.patch_sha256
+        pin = getattr(args, "require_patch_sha256", None)
+        require(
+            pin is None or pin == args.patch_sha256,
+            "submitted patch does not match CI pin",
+        )
         args.out.mkdir(parents=True, exist_ok=False)
         out = args.out.resolve()
         data = evaluate(params, out, args.language)
@@ -197,6 +249,30 @@ def run(args, port):
             and args.patch.read_bytes() == params.submitted,
             "verification input changed",
         )
+        audit = data.get("historical_audit") or {}
+        if "audit_incomplete" in audit.get("blockers", []):
+            data["recovery"] = recovery(
+                "REVIEW_HISTORICAL_EVIDENCE",
+                "Verification finished with incomplete historical evidence. "
+                "Hold for review. Inspect historical_audit in report.json before "
+                "any separate run with a corrected environment.",
+            )
+            env = audit.get("environment") or {}
+            if env.get("dependency_recovery"):
+                data["recovery"]["dependencies"] = {
+                    "selected": env["dependency_recovery"].get("selected_count"),
+                    "compiled": env.get("compiled"),
+                    "expected": env.get("expected"),
+                    "source_files": env["dependency_recovery"].get(
+                        "reference_source_files", []
+                    ),
+                }
+        data["gate"] = gate(data, params.patch_sha256)
+        if data["gate"]["decision"] == "PASS":
+            require(
+                digest(out / "observations.json") == data["observations_sha256"],
+                "verification observations changed",
+            )
         save(out / "report.json", data)
     except Exception as exc:
         from .precision import next_step
@@ -213,7 +289,30 @@ def run(args, port):
             release=False,
             patch_sha256=getattr(args, "patch_sha256", None),
         )
-        data["next_step"] = next_step(data)
+        data["gate"] = gate(data, data["patch_sha256"], blocked=True)
+        if isinstance(exc, FileExistsError):
+            if params is not None and out is None:
+                data["recovery"] = recovery(
+                    "CHECK_OUTPUT_PATH",
+                    "Cannot create --out. Keep existing results and choose a fresh "
+                    "output path with valid parent directories.",
+                )
+            else:
+                data["recovery"] = recovery(
+                    "CHECK_WORKSPACE_COLLISION",
+                    "Internal path collision. Preserve the evidence and inspect "
+                    "the conflicting path and filesystem semantics. Do not retry "
+                    "with only a new output directory.",
+                )
+        elif isinstance(exc, FileNotFoundError):
+            data["recovery"] = recovery(
+                "CHECK_REQUIRED_PATH",
+                "Check the missing input or tool in reason. Resolve configuration "
+                "paths relative to their declaring file before retrying.",
+            )
+        data["next_step"] = (
+            data["recovery"]["action"] if "recovery" in data else next_step(data)
+        )
         if out:
             try:
                 save(out / "report.json", data)
@@ -222,7 +321,7 @@ def run(args, port):
         emit(data, args, out, error=True)
         return 4
     emit(data, args, out)
-    return 0 if data["accepted"] else 3
+    return data["gate"]["exit_code"]
 
 
 def git(cwd, *args, data=b""):
@@ -319,10 +418,37 @@ def apply(target, patch):
     return candidate_snapshot(target, apply_sources(target.sources, patch))
 
 
-def candidate_snapshot(target, sources):
+def private_removals(target, candidate, before=None, after=None):
+    """Only upstream-confirmed private implementation changes may reach the binary checks."""
+    from .model import tokens
+
+    private, blocked = [], []
+    for key in sorted(target.members.keys() - candidate.members.keys()):
+        m = target.members[key]
+        prior = before.members.get(key) if before is not None else None
+        if (
+            prior
+            and after is not None
+            and key not in after.members
+            and m.owner in candidate.classes
+            and m.owner in after.classes
+            and m.node.type in {"method_declaration", "field_declaration"}
+            and "private" in m.flags
+            and "private" in prior.flags
+            and list(tokens(m.node)) == list(tokens(prior.node))
+            and not set(m.symbol.split(","))
+            & {"serialVersionUID", "serialPersistentFields"}
+        ):
+            private.append(key)
+        else:
+            blocked.append(key)
+    require(not blocked, "removed legacy members: " + ", ".join(blocked)[:300])
+    return private
+
+
+def candidate_snapshot(target, sources, before=None, after=None):
     candidate = Snapshot(sources)
-    removed = sorted(target.members.keys() - candidate.members.keys())
-    require(not removed, "removed legacy members: " + ", ".join(removed)[:300])
+    candidate.private_removals = private_removals(target, candidate, before, after)
     return candidate
 
 
@@ -368,6 +494,13 @@ def decision(data, args, folder):
         regressions = sorted(set(observed).union(regressions or []))
     return dict(
         schema="backportx.verify/v1",
+        **{
+            k: data[k]
+            for k in ("gate", "private_removals", "runtime_contract")
+            if k in data
+        },
+        **({"source_check": data["source_check"]} if "source_check" in data else {}),
+        **({"recovery": data["recovery"]} if "recovery" in data else {}),
         **({"minimal": data["minimal"]} if "minimal" in data else {}),
         verdict=data["status"],
         accepted=data.get("accepted") is True,

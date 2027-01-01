@@ -66,6 +66,17 @@ For Java modules that rely on Maven or Gradle to generate or package classes, ad
 This runs trusted project scripts in a temporary copy and requires a prepared offline cache.
 The external patch, reference JAR and independent checks are still required.
 
+For a Java source snapshot with a trusted, [locked dependency pool](#optional-maven-runtime-dependencies),
+add `--build-deps deps/classpath.lock.json` to `verify`. This enables
+[offline compiler dependency recovery](docs/verification.md#historical-compile-dependencies)
+only for the historical rebuild. For missing source sets, see
+[restoring an incomplete historical source tree](docs/verification.md#restoring-an-incomplete-historical-source-tree)
+with `--restore-build restore.json`. These two options and `--native-build`
+are mutually exclusive.
+
+For Kotlin/JVM JUnit tests in Java verification, supply a trusted
+`kotlin_compiler` classpath. See [Kotlin tests for Java patches](docs/verification.md#kotlin-tests-for-java-patches).
+
 ### Local Git mode
 
 For a repository-root patch, keep only `environment` and `target_coverage` in the config. In a local repository containing both revisions run:
@@ -79,7 +90,7 @@ The upstream revision must have one parent. The target is the unmodified base of
 
 ### Decision contract
 
-Both Java modes require a new output directory. The verifier applies the submitted diff in a temporary Git index and checks that reversing it restores the original source bytes. Scope is limited to edits of existing, aligned production Java files. File additions, renames, test edits, mode changes and removal of indexed legacy members (including private members) are unsupported. A scope refusal makes no claim about runtime compatibility.
+Both Java modes require a new output directory. The verifier applies the submitted diff in a temporary Git index and checks that reversing it restores the original source bytes. Scope is limited to edits of existing, aligned production Java files. File additions, renames, test edits and mode changes are unsupported. Removing an indexed legacy member blocks verification at preflight, with a narrow exception for [upstream-confirmed private implementation changes](docs/verification.md#exception-recovery-and-the-required-check). Those may proceed to compatibility and behavior checks but still require review. A scope refusal makes no claim about runtime compatibility.
 
 For Java tests that enumerate reflected methods, see [runtime evidence and the extra default JVM check](docs/verification.md#reflection-order-in-forked-tests). A `RUNTIME_REVIEW` verdict blocks acceptance.
 
@@ -90,6 +101,8 @@ With `--json`, read the single stdout object even on a nonzero result. Command s
 | Field | Meaning |
 | --- | --- |
 | `schema` | `backportx.verify/v1`. Consumers should ignore unknown fields. |
+| `gate` (source checkout) | `decision` is PASS or HOLD. `exit_code` and `patch_sha256` bind the decision to the run. `merge_authorized` is always false. Use [a trusted CI run](docs/verification.md#exception-recovery-and-the-required-check) with `--require-patch-sha256` to pin the expected input. |
+| `runtime_contract` (Java, when applicable) | Evidence for exception recovery only. VERIFIED here cannot override a top-level HOLD. |
 | `verdict`, `accepted` | Require both exit 0 and true for acceptance. Exit 3 needs review. Exit 4 indicates a blocked verification. |
 | `patch_sha256`, `candidate` | SHA-256 of the submitted bytes and digest of the candidate source map. The normalized candidate.patch may have different diff headers. |
 | `observations_sha256` | SHA-256 of `observations.json` when available. Compare [repeated runs](docs/verification.md#repeating-verification) on the same inputs and runtime. |
@@ -97,6 +110,9 @@ With `--json`, read the single stdout object even on a nonzero result. Command s
 | `legacy_regressions`, `audit_regressions` | Old test regressions and audit findings by group. Absence of observations cannot establish completeness. |
 | `acceptance`, `audit`, `blockers` | Historical decisions and unmet checks. Avoid classifying an unavailable build as a behavioral failure. |
 | `reason`, `next_step`, `report` | Diagnostic, suggested action, and full report path when produced. |
+| `recovery` | Optional `action`, `message` and `retry_unchanged` fields. A false value tells the caller to stop repeating the same run. Missing advice does not authorize a retry. |
+
+For `CHECK_OUTPUT_PATH`, preserve the existing output and select a fresh path. For `CHECK_WORKSPACE_COLLISION`, inspect the internal collision before starting another run. For `CHECK_REQUIRED_PATH`, check the named input or executable. For `REVIEW_HISTORICAL_EVIDENCE`, keep the original review decision and inspect `historical_audit`. Record any run with different dependencies separately. These hints never override the exit code or the acceptance checks.
 
 ### Agent skill
 

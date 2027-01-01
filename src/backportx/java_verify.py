@@ -53,6 +53,13 @@ def configure(args, cfg, port):
     params.native_build = getattr(args, "native_build", None)
     if params.native_build:
         paths["native_build"] = params.native_build.resolve()
+    params.build_deps = getattr(args, "build_deps", None)
+    if params.build_deps:
+        paths["build_deps"] = params.build_deps.resolve()
+    params.restore_build = getattr(args, "restore_build", None)
+    if params.restore_build:
+        params.restore_build = params.restore_build.resolve()
+        paths["restore_build"] = params.restore_build
     params.inputs = paths
     return params
 
@@ -82,6 +89,10 @@ def runner(args, out):
         native = configure_native(args.native_build, out)
         verifier.cfg["native"] = native
         verifier.cfg["production"].extend([args.native_build.resolve(), native["tool"]])
+    if getattr(args, "build_deps", None) and args.command == "verify":
+        from .build_deps import configure as configure_deps
+
+        configure_deps(verifier.cfg, args.build_deps, out.parent)
     return verifier
 
 
@@ -493,11 +504,20 @@ def prepare(submission, output, *, profile=True):
     args.diagnostics["contract"] = contract
 
     def measure(applied, _restored):
-        candidate = external.candidate_snapshot(target, applied)
+        candidate = external.candidate_snapshot(target, applied, pre, post)
+        if candidate.private_removals:
+            args.diagnostics["private_removals"] = candidate.private_removals
         manifests = {path: digest(path) for path in (args.verify, args.target_coverage)}
         verifier = runner(args, out)
         verifier.observations = {}
         verifier.configure(target)
+        from .source_restore import prepare as prepare_sources
+
+        restore = getattr(args, "restore_build", None)
+        if restore:
+            manifests[restore] = digest(restore)
+        prepare_sources(verifier, target, restore)
+        args.diagnostics["source_check"] = verifier.source_check
         runtime = java_runtime.setup(verifier) if profile else None
         baseline = verifier.prepare()
         if contract["kind"] == "MIXED":
@@ -527,6 +547,11 @@ def prepare(submission, output, *, profile=True):
             return dict(
                 early, patch_sha256=submission.patch_sha256, observations=observations
             )
+        from . import runtime_contract
+
+        runtime_lock = runtime_contract.freeze(
+            verifier, pre, post, target, contract, lock
+        )
         _, readiness, _ = bindings(
             args, out, verifier, baseline, contract, pre, post, target, None, lock
         )
@@ -546,6 +571,19 @@ def prepare(submission, output, *, profile=True):
             args, pre, post, target, contract, None, baseline, readiness, lock, evidence
         )
         result = verify(out, verifier, None, target, candidate, info)
+        if runtime_lock:
+            result["runtime_contract"] = runtime_contract.evaluate(
+                verifier, runtime_lock, target, candidate, result
+            )
+            observations["runtime_contract"] = result["runtime_contract"]
+        if candidate.private_removals:
+            result["private_removals"] = candidate.private_removals
+            if result["accepted"]:
+                result.update(
+                    status="PRIVATE_REMOVAL_REVIEW",
+                    accepted=False,
+                    next_step="REVIEW_MIGRATION_SCOPE",
+                )
         if result.get("compiled"):
             from .java_attribution import attribute
 
@@ -599,6 +637,11 @@ def prepare(submission, output, *, profile=True):
                 "input drift during minimal verification",
             )
             external.check_binding(submission, out, target, candidate, result)
-        return dict(result, repair=trace, observations=observations)
+        return dict(
+            result,
+            repair=trace,
+            observations=observations,
+            source_check=verifier.source_check,
+        )
 
     return external.Plan(target.sources, measure)

@@ -84,8 +84,8 @@ def discover(snapshot, roots, focus):
         if expected not in snapshot.classes:
             continue
         for label in [stem + "Test", stem + "Tests", "Test" + stem]:
-            for root in roots:
-                file = root / pkg.replace(".", "/") / (label + ".java")
+            for root, ext in ((r, e) for r in roots for e in (".java", ".kt")):
+                file = root / pkg.replace(".", "/") / (label + ext)
                 if not file.is_file() or file.is_symlink():
                     continue
                 require(
@@ -96,6 +96,10 @@ def discover(snapshot, roots, focus):
                     file.resolve() not in focus,
                     "legacy discovery overlaps upstream test",
                 )
+                if ext == ".kt":
+                    # The compiler PSI validates the inferred package and class in configure().
+                    result[str(file.resolve())] = file
+                    continue
                 unit = Snapshot({file.name: file.read_text()})
                 key = (pkg + "." if pkg else "") + label
                 if key not in unit.classes:

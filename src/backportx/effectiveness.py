@@ -76,7 +76,11 @@ def direct_failures(folder, plan):
             method = resolve(plan["methods"], key)
             if method not in plan["targets"]:
                 continue
-            caller = method.split("(")[0].replace("#", ".")
+            caller = (
+                method[:-2]
+                if method in plan.get("kotlin", [])
+                else method.split("(")[0]
+            ).replace("#", ".")
             if re.search(r"\bat " + re.escape(caller) + r"\(", failure.text or ""):
                 found.add(key)
     return found

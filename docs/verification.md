@@ -36,6 +36,141 @@ successful historical acceptance and a matching audit. Each adapter can
 require additional evidence. A missing reference or an unproven change cannot
 be approved. The confidence of each check depends on the supplied test suites.
 
+## Historical compile dependencies
+
+For a Java snapshot, prepare an approved pool of JARs with the historical
+versions. Use the lock produced by [Maven Resolver](../REFERENCE.md#optional-maven-runtime-dependencies).
+Review its origin and hashes before authorizing use. Keep it outside the output directory.
+
+```sh
+backportx verify --config verification.json --patch change.patch \
+  --build-deps deps/classpath.lock.json --out out/check --trust-tests --json
+```
+
+The original build runs first. On compilation failure, BackportX checks
+missing references with JDK `jdeps` and reads `javac` diagnostics. Only
+matching locked artifacts are appended to the isolated compiler classpath.
+Each retry must add a new dependency. A bad hash, an ambiguous class provider
+or overlap with reference classes blocks recovery. The verifier does not
+download anything or modify the environment, runtime libraries or tests.
+
+Inspect `initial/historical-environment/` for the initial logs and each
+`recovery-N` attempt. The report's `historical_audit.environment` records
+the final class inventory and the dependency selection when attempted.
+A successful compilation still needs the original inventory, release checks
+and behavior replay. For a small residual inventory gap, the verifier uses
+`javap` to report source file names when available. These are diagnostic
+hints only. Missing source sets and generated code may need a complete
+historical checkout and a native build.
+
+## Kotlin tests for Java patches
+
+The Java verifier accepts Kotlin/JVM JUnit sources in `legacy`, `focus`,
+`control` and `support`. Production snapshots and the patch still contain
+Java. List helper files in `support`. Inferred legacy discovery checks
+conventional package-local Test/Tests filenames and verifies the declared
+owner with Kotlin PSI. Use explicit paths for integration-test modules.
+Include the old module's test source root in `sources` for the historical audit.
+
+Example fields in `environment.json` for a local Kotlin 1.9.20 compiler:
+
+```json
+{
+  "sources": ["old/src/test/java", "old/src/test/kotlin"],
+  "classpath": ["lib/old.jar", "lib/junit.jar", "compiler/kotlin-stdlib-1.9.20.jar"],
+  "kotlin_compiler": [
+    "compiler/kotlin-compiler-embeddable-1.9.20.jar",
+    "compiler/kotlin-stdlib-1.9.20.jar",
+    "compiler/kotlin-reflect-1.9.20.jar",
+    "compiler/kotlin-script-runtime-1.9.20.jar",
+    "compiler/trove4j-1.0.20200330.jar",
+    "compiler/annotations-24.0.1.jar"
+  ],
+  "control": ["before-tests/WindowChecks.kt"],
+  "focus": ["after-tests/WindowChecks.kt"],
+  "legacy": ["old/src/test/java/example/LegacyTest.java", "old/src/test/kotlin/example/WindowChecks.kt"]
+}
+```
+
+Provide compiler dependencies and project runtime libraries separately.
+Use only trusted local JARs and verify them before execution. They are
+fingerprinted with the other inputs. BackportX uses the embedded Kotlin
+compiler for PSI and Kotlin/JVM compilation and javac for Java. Tests target
+JVM 17. JUnit Platform runs both languages with the same case identity,
+repeat, skip, regression, coverage and rollback checks.
+
+Inspect `initial/kotlin/declarations.json`, `initial/baseline/legacy-selectors.json`
+and the JUnit results and IDs. Each selected Kotlin test file must contain
+recognized annotated class methods. Missing declared cases, ambiguous
+names or compilation errors block a clean result. Use explicit JUnit
+annotations, including imports with aliases. Custom test engines, compiler
+plugins, mangled methods and arbitrary top-level functions are outside
+the tested scope. Changed Kotlin tests require matching historical
+fixtures. The verifier copies the method verbatim and checks it again
+under the old fixture. Missing helper APIs may require review. Mixed
+test patch export is unavailable.
+
+To run the optional integration matrix from the checkout with the CLI
+tools installed, supply a directory containing only the compiler JARs
+shown above. The matrix reuses the existing strict expectations.
+
+```sh
+python examples/strict/kotlin_check.py --compiler ./compiler --out out/kotlin-check
+```
+
+## Restoring an incomplete historical source tree
+
+Java verification records a preflight in `initial/source-check.json`. It
+compares reference top-level classes with conventional Java paths and asks
+JDK `javap` for source names for up to 32 unmatched classes. These hints
+can miss generated code or ambiguous filenames. They never grant a pass.
+
+If the original snapshot omitted other source sets, obtain an independently
+trusted, clean release export, a local build distribution and a prepared,
+writable offline cache. Pin the export and the **original** binary in a
+separately reviewed manifest. For example, from the manifest directory:
+
+```sh
+python - <<'PY'
+from pathlib import Path
+from backportx.model import digest
+from backportx.native_build import inventory
+from backportx.verify import sha
+print(digest(inventory(Path("release").resolve())))
+print(sha(Path("reference.jar")))
+PY
+```
+
+Save `restore.json` with those two digests, in order:
+
+```json
+{
+  "root": "release",
+  "tools": "tools",
+  "cache": "offline-cache",
+  "source_sha256": "<release inventory digest>",
+  "reference_sha256": "<original JAR digest>"
+}
+```
+
+```sh
+backportx verify --config verification.json --patch change.patch \
+  --restore-build restore.json --trust-tests --out out/restored --json
+```
+
+BackportX requires one matching module with exactly the frozen
+`src/main/java` tree and every other original production file intact.
+Only the supplemental rebuild uses the complete source tree. The original
+tests, classpath and candidate remain frozen. Paths are relative to the
+manifest. Under `tools`, supply `gradle-VERSION/bin/gradle` or
+`apache-maven-VERSION/bin/mvn` matching the wrapper distribution.
+Without wrapper metadata, exactly one installed distribution for the
+detected build system is required. Prepare matching JDKs and dependency
+caches separately. The manifest pins sources and the reference, not the
+toolchain or cache. Verify these executable inputs independently. All
+native build restrictions below apply. Choose only one of
+`--restore-build`, `--native-build` and `--build-deps`.
+
 ## Native Java history builds
 
 For projects with generated classes, Kotlin sources, relocated libraries or a
@@ -311,3 +446,47 @@ are checked against two independent CLI runs for each language.
 The runner builds an old Java JAR using the JDK and packs an old Python wheel
 with `wheel pack`. Its small synthetic cases test the verification contract.
 They do not measure repair accuracy.
+
+## Exception recovery and the required check
+
+Run Verify in a trusted job on the submitted patch and independently pinned
+snapshots, tests, tools and dependencies. Use a clean workspace and always
+propagate the process exit code. For example, the protected job can supply a
+digest from its reviewed input manifest.
+
+```sh
+set -eu
+backportx verify --config verification.json --patch change.patch \
+  --require-patch-sha256 "${REVIEWED_SHA256:?required}" \
+  --trust-tests --json --out "$FRESH_OUT"
+```
+
+Make that job a required status check in the hosting service. Restrict changes
+to its runner and configuration. Never read an agent-provided decision file
+as authorization. The verifier runs trusted tests, so use an isolated runner
+without write credentials. Branch protection remains an administrator action.
+
+* `gate.decision` is PASS only for an independently accepted result with exit
+  0. HOLD includes review (3) and blocked runs (4). Missing evidence, an
+  unexpected exit, or a digest mismatch must stop the job. A gate cannot
+  authorize publication or merge. Report files are unsigned.
+* An upstream-confirmed private field or method removal can reach compilation,
+  japicmp, binding analysis and replay. The former declaration must match
+  the old version, and the declaring class must remain present. Public,
+  protected, package-visible, constructor and serialization metadata removals
+  still stop at preflight. Private removals require review for state, reflective
+  usage and serialization even with clean API checks.
+* For an isolated JVM method change, the verifier can freeze an independent
+  exception contract from the upstream revisions before measuring the patch.
+  It requires repeated upstream runs, the same target IDs, exact exception
+  types, message fingerprints, production throw sites, and the exact upstream
+  method transplanted into the historical source. It also checks the full
+  rollback, method rollback, coverage and the migrated historical fixture.
+  javap reads local variable metadata before compilation. Error messages are
+  never normalized to force a match.
+* `runtime_contract.status=VERIFIED` proves only the observed exception
+  recovery. It cannot replace a discriminating assertion. Preserve the
+  top-level gate, including HOLD for runtime-only evidence. Multi-method
+  changes, divergent implementations and unbound failures remain inconclusive.
+  Exercise the positive control and a passing lookalike with
+  `python examples/strict/runtime_check.py /path/to/fresh-directory`.

@@ -13,6 +13,8 @@ def _tests(row):
 
 
 def _hint(data, root):
+    if data.get("recovery"):
+        return data["recovery"]["message"]
     reason = data.get("reason", "")
     if "File exists" in reason:
         return "Choose a new --out directory to preserve earlier results."
@@ -55,6 +57,14 @@ def render(data, root=None):
         + "  |  Release: "
         + ("yes" if data.get("release") is True else "no"),
     ]
+    if data.get("gate"):
+        rows.append(
+            "Required check: "
+            + data["gate"]["decision"]
+            + " (agent advice cannot override this result)"
+        )
+    if data.get("runtime_contract"):
+        rows.append("Exception recovery only: " + data["runtime_contract"]["status"])
     if data.get("reason"):
         rows.append("Reason: " + data["reason"])
     if data.get("minimal"):

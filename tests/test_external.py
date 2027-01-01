@@ -145,6 +145,15 @@ class SubmittedPatch(unittest.TestCase):
         params = external.configure(args, Parser())
         self.assertEqual(params.submitted, self.raw)
 
+    def test_ci_pin_blocks_wrong_patch(self):
+        code, result = self.run_cli("--trust-tests", "--require-patch-sha256", "0" * 64)
+        self.assertEqual(code, 4)
+        self.assertIn("CI pin", result["reason"])
+        self.assertEqual(result["gate"]["decision"], "HOLD")
+        self.assertEqual(
+            result["gate"]["patch_sha256"], hashlib.sha256(self.raw).hexdigest()
+        )
+
     def test_cli_trust_is_mandatory(self):
         code, decision = self.run_cli()
         self.assertEqual(code, 4)
@@ -172,12 +181,44 @@ class SubmittedPatch(unittest.TestCase):
                 decision["patch_sha256"], hashlib.sha256(self.raw).hexdigest()
             )
             self.assertIn("env.json", decision["reason"])
+            self.assertEqual(decision["next_step"], "CHECK_REQUIRED_PATH")
             report = Path(decision["report"])
             first = report.read_bytes()
             code, again = self.run_cli("--trust-tests")
             self.assertEqual(code, 4)
             self.assertIsNone(again["report"])
+            self.assertEqual(again["next_step"], "CHECK_OUTPUT_PATH")
+            self.assertFalse(again["recovery"]["retry_unchanged"])
             self.assertEqual(first, report.read_bytes())
+
+    def test_internal_collision_does_not_suggest_a_new_output(self):
+        with patch.object(
+            external, "evaluate", side_effect=FileExistsError("busy")
+        ) as run:
+            code, decision = self.run_cli("--trust-tests")
+        run.assert_called_once()
+        self.assertEqual(code, 4)
+        self.assertFalse(decision["accepted"])
+        self.assertEqual(decision["next_step"], "CHECK_WORKSPACE_COLLISION")
+        self.assertFalse(decision["recovery"]["retry_unchanged"])
+        report = json.loads(Path(decision["report"]).read_bytes())
+        self.assertEqual(report["recovery"], decision["recovery"])
+
+    def test_incomplete_audit_is_a_finished_non_pass(self):
+        data = dict(
+            status="HISTORICAL_AUDIT_REVIEW",
+            accepted=False,
+            historical_audit=dict(status="REVIEW", blockers=["audit_incomplete"]),
+            next_step="REVIEW_HISTORICAL_AUDIT",
+        )
+        with patch.object(external, "evaluate", return_value=data) as run:
+            code, decision = self.run_cli("--trust-tests")
+        run.assert_called_once()
+        self.assertEqual(code, 3)
+        self.assertFalse(decision["accepted"])
+        self.assertEqual(decision["next_step"], "REVIEW_HISTORICAL_AUDIT")
+        self.assertFalse(decision["recovery"]["retry_unchanged"])
+        self.assertEqual(decision["blockers"], ["audit_incomplete"])
 
     def test_regression_without_paired_test_has_name(self):
         result = external.decision(

@@ -218,15 +218,30 @@ def write_sources(root, snapshot):
     return files
 
 
-def run_pair(verifier, root, snap, libs, history):
+def run_pair(verifier, root, snap, libs, history, kotlin_sources=None):
     v = copy.copy(verifier)
     v.cfg = dict(
         verifier.cfg,
         focus=write_sources(root / "src", snap),
         sources=list(verifier.cfg["sources"]),
     )
-    helpers = compile_helpers(v, history, root, snap, libs)
-    locked = {p: sha(p) for p in root.rglob("*.java")}
+    if kotlin_sources:
+        from . import kotlin
+
+        records = kotlin.index(v, v.cfg["focus"], root / "kotlin")
+        v.kotlin_index.update(records)
+        actual = kotlin.declarations(records, v.cfg["focus"])
+        for key in set(v.target_tests["targets"]).intersection(
+            v.target_tests.get("kotlin", [])
+        ):
+            require(
+                key in actual
+                and actual[key]["digest"]
+                == v.target_tests["intent"][key]["method_digest"],
+                "migrated Kotlin target changed",
+            )
+    helpers = {} if kotlin_sources else compile_helpers(v, history, root, snap, libs)
+    locked = {p: sha(p) for p in root.rglob("*") if p.suffix in (".java", ".kt")}
     save(
         root / "inputs.json",
         dict(
@@ -298,8 +313,38 @@ def migrate_tests(v, history, root, libs):
     from .witness import isolate
 
     plan = v.target_tests
-    control, new = parse(v.cfg["control"]), parse(v.cfg["focus"])
     root.mkdir()
+    if any(
+        p.suffix == ".kt"
+        for group in ("legacy", "control", "focus")
+        for p in v.cfg[group]
+    ):
+        from . import kotlin
+
+        def java(group):
+            return [p for p in v.cfg[group] if p.suffix == ".java"]
+
+        kt = kotlin.project(v, plan)
+        java_keys = set(plan["targets"]) - set(plan.get("kotlin", []))
+        sources = {}
+        moved = []
+        if java_keys:
+            mixed = dict(plan, targets={k: plan["targets"][k] for k in java_keys})
+            projected, moved = project(
+                mixed,
+                parse(java("legacy")),
+                parse(java("control")),
+                parse(java("focus")),
+            )
+            sources.update(projected.sources)
+        else:
+            sources.update(
+                {f"{i}/{p.name}": p.read_text() for i, p in enumerate(java("legacy"))}
+            )
+        sources.update(kt)
+        projected = kotlin.TestSources(sources)
+        return validate_projection(v, root, projected, libs, history, moved, kt)
+    control, new = parse(v.cfg["control"]), parse(v.cfg["focus"])
     if not v.cfg["legacy"] or not (v.baseline / "legacy.json").exists():
         # A projected pre-change control never becomes an old regression suite.
         keys = {k: op for k, op in plan["targets"].items() if op == "modified"}
@@ -328,7 +373,12 @@ def migrate_tests(v, history, root, libs):
         return data
     old = parse(v.cfg["legacy"])
     projected, moved = project(plan, old, control, new)
-    data = run_pair(v, root, projected, libs, history)
+    return validate_projection(v, root, projected, libs, history, moved)
+
+
+def validate_projection(v, root, projected, libs, history, moved, kt=None):
+    plan = v.target_tests
+    data = run_pair(v, root, projected, libs, history, kt)
     data["declarations"] = moved
     if data["status"] == "COMPLETE":
         data["status"] = validate(
@@ -342,6 +392,10 @@ def migrate_tests(v, history, root, libs):
 
 def export_patch(v, root):
     """One patch relative to a single original test source root, including new helpers."""
+    require(
+        not any(p.suffix == ".kt" for p in v.cfg["legacy"]),
+        "mixed fixture export requires review",
+    )
     original = {}
     projected = {}
     roots = set()

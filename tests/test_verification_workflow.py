@@ -29,6 +29,7 @@ class Workflow(unittest.TestCase):
         self.report = dict(
             status="FIX_EVIDENCE",
             candidate="candidate-id",
+            observations={"focus": {"test": ["FAIL", "PASS"]}},
             accepted=True,
             compiled=True,
             release=False,
@@ -80,6 +81,9 @@ class Workflow(unittest.TestCase):
         self.assertEqual(data["accepted"], code == 0)
         self.assertEqual(data["schema"], "backportx.verify/v1")
         report = json.loads((out / "report.json").read_bytes())
+        self.assertEqual(report["gate"], data["gate"])
+        self.assertEqual(data["gate"]["exit_code"], code)
+        self.assertEqual(data["gate"]["decision"], "PASS" if code == 0 else "HOLD")
         self.assertEqual(report["accepted"], data["accepted"])
         self.assertEqual(report["status"], data["verdict"])
         return data
@@ -89,6 +93,10 @@ class Workflow(unittest.TestCase):
         self.assertEqual(self.calls, ["prepare", (self.fixed, self.original)])
         self.report.update(status="REVIEW", accepted=False)
         self.assertEqual(self.submit("review", 3)["verdict"], "REVIEW")
+
+    def test_missing_observations_cannot_pass(self):
+        del self.report["observations"]
+        self.assertIn("missing observations", self.submit("empty", 4)["reason"])
 
     def test_reverse_drift_prevents_execution(self):
         with patch.object(external, "apply_sources", side_effect=[self.fixed, {}]):

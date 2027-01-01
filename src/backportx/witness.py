@@ -75,14 +75,21 @@ def measure(verifier, history, report, target, candidate, tools=None):
     root.mkdir()
     v = copy.copy(verifier)
     v.cfg = dict(verifier.cfg, focus=[], sources=list(verifier.cfg["sources"]))
-    snap = isolate(plan, verifier.cfg["focus"])
+    kotlin = "kotlin" in plan
     from .testport import write_sources, compile_helpers, migrate_tests, export_patch
     from .effectiveness import evaluate
 
-    v.cfg["focus"] = write_sources(root / "tests", snap)
+    if kotlin:
+        from .kotlin import isolate as isolate_jvm
+
+        v.cfg["focus"], slice_id = isolate_jvm(v, plan, verifier.cfg["focus"], root)
+    else:
+        snap = isolate(plan, verifier.cfg["focus"])
+        slice_id = snap.id
+        v.cfg["focus"] = write_sources(root / "tests", snap)
     jar = verifier.root / "candidate/overlay.jar"
     libs = [jar, *v.libs]
-    helpers = compile_helpers(v, history, root, snap, libs)
+    helpers = {} if kotlin else compile_helpers(v, history, root, snap, libs)
     providers = verifier.root / "history/providers/classes"
     has_providers = (
         history is not None and history.record.get("status") == "FILE_MINIMAL"
@@ -90,7 +97,7 @@ def measure(verifier, history, report, target, candidate, tools=None):
     locked = {p: sha(p) for d in (root, providers) for p in d.rglob("*") if p.is_file()}
     save(
         root / "frozen.json",
-        dict(intent=plan["intent"], test_helpers=helpers, slice=snap.id),
+        dict(intent=plan["intent"], test_helpers=helpers, slice=slice_id),
     )
     full = root / "full"
     full.mkdir()
@@ -228,8 +235,10 @@ def probe_bodies(v, root, plan, target, candidate, contract):
         folder = root / label
         libs = [folder / "classes", *v.libs]
         valid = True
-        for d in (folder, folder / "repeat"):
-            d.mkdir(exist_ok=True)
+        # compile_trial owns folder. Only the replay needs a new directory.
+        repeat = folder / "repeat"
+        repeat.mkdir()
+        for d in (folder, repeat):
             run = v.suite(d, "focus", libs, root / "full/focus-classes")
             if run["status"] != "COMPLETE":
                 valid = False
@@ -238,7 +247,7 @@ def probe_bodies(v, root, plan, target, candidate, contract):
             results[k] = dict(status="RESTORE_UNAVAILABLE")
             continue
         first = suite(folder, "focus")
-        if first != suite(folder / "repeat", "focus"):
+        if first != suite(repeat, "focus"):
             results[k] = dict(status="UNSTABLE_REPLAY")
             continue
         row = observe(

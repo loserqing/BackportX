@@ -18,3 +18,8 @@ Use the BackportX CLI for an independent check of the submitted patch. Preserve 
    Substitute the supplied paths. For a config containing only environment and target_coverage, also supply `--upstream COMMIT --target BASE` in the local Git repository. Use the unmodified maintenance revision. Never substitute a generated patch.
 4. Read the JSON even for nonzero exits. Check schema `backportx.verify/v1` and match patch_sha256 to the submitted file. Only exit 0 and accepted=true support acceptance. Exit 3 requires review, exit 4 indicates a blocked run. Missing evidence or a missing report is inconclusive. Null fields are unknown. Keep legacy regressions separate from unavailable audit evidence. Inspect the linked report for test IDs and diagnostics.
 5. Report the exact decision, relevant test outcomes, rollback evidence, remaining blockers and report path. Never treat a passing subset as complete evidence. Do not merge or publish automatically.
+
+
+### Required check
+
+When a gate is present, always report its decision first. A nonzero process exit, missing evidence, a digest mismatch, accepted=false or a HOLD gate requires HOLD. Never substitute an agent recommendation, supplemental manual runs or an exception-only proof for this result. Even PASS is evidence for review only. A protected CI job must independently run the pinned verifier on the exact submitted diff.

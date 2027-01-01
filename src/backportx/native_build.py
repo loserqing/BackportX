@@ -50,6 +50,10 @@ def configure(path, out):
         (path.parent / raw[k]).resolve(strict=True) for k in ("root", "tool", "cache")
     )
     module = (root / raw["module"]).resolve(strict=True)
+    return from_paths(root, module, tool, cache, out, raw.get("artifact"))
+
+
+def from_paths(root, module, tool, cache, out, artifact=None):
     require(
         root.is_dir()
         and cache.is_dir()
@@ -67,7 +71,6 @@ def configure(path, out):
         and not root.is_relative_to(cache),
         "separate checkout, output and dependency cache",
     )
-    artifact = raw.get("artifact")
     if artifact:
         require(
             Path(artifact).name == artifact and artifact.endswith(".jar"),

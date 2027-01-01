@@ -16,7 +16,7 @@ def locate(v, target):
     require(owners, "empty target")
     modules = set()
     for tests in v.cfg["sources"]:
-        if tests.parts[-3:] != ("src", "test", "java"):
+        if tests.parts[-3:] not in (("src", "test", "java"), ("src", "test", "kotlin")):
             continue
         module = tests.parents[2]
         root = module / "src/main/java"
@@ -51,6 +51,13 @@ def reconstruct(v, target):
     v.reconstruction = None
     try:
         module, jar = locate(v, target)
+        if "restored_module" in v.cfg:
+            require(
+                sha(jar) == v.source_check["reference_sha256"],
+                "reference changed since source check",
+            )
+            module = v.cfg["restored_module"]
+            data["restoration"] = v.source_check["restoration"]
         w = copy(v)
         w.cfg = deepcopy(v.cfg)
         history(
@@ -66,6 +73,7 @@ def reconstruct(v, target):
             w.cfg,
         )
         w.lock = w.fingerprint()
+        attempt = out
         if "native" in w.cfg:
             from .native_build import rebuild
 
@@ -73,8 +81,12 @@ def reconstruct(v, target):
             code, missing, _ = rebuild(w, out)
         else:
             code, missing, _ = w.rebuild(out)
+            if code and "build_deps" in w.cfg:
+                from .build_deps import recover
+
+                attempt, code, missing = recover(w, out, code, missing, data)
         spec = w.cfg["rebuild"]
-        classes = out / "classes"
+        classes = attempt / "classes"
         compiled = top_level_classes(
             p.relative_to(classes).as_posix() for p in classes.rglob("*.class")
         )
@@ -90,7 +102,8 @@ def reconstruct(v, target):
         )
         require(
             not code,
-            "historical compilation or class version check failed, see rebuild.json",
+            "historical compilation or class version check failed, see "
+            + str((attempt / "rebuild.json").relative_to(out)),
         )
         require(
             not missing and compiled == spec["expected"],

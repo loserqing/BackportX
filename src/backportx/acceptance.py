@@ -159,15 +159,30 @@ def assertion_sites(folder, plan, sources):
             if key not in hits:
                 continue
             method = resolve(plan["methods"], key)
-            node = sources.members[method].node
-            caller = method.split("(")[0].replace("#", ".")
+            if isinstance(sources, dict):
+                start, end = sources[method]
+            else:
+                node = sources.members[method].node
+                start, end = node.start_point.row, node.end_point.row
+            caller = (
+                method[:-2]
+                if method in plan.get("kotlin", [])
+                else method.split("(")[0]
+            ).replace("#", ".")
             frame = re.search(
                 r"\bat " + re.escape(caller) + r"\([^()]*:(\d+)\)",
                 case.find("failure").text or "",
             )
-            if frame and node.start_point.row < int(frame[1]) <= node.end_point.row + 1:
-                sites[key] = int(frame[1]) - 1 - node.start_point.row
+            if frame and start < int(frame[1]) <= end + 1:
+                sites[key] = int(frame[1]) - 1 - start
     return sites
+
+
+def fixture_runner(v, port):
+    runner = copy.copy(v)
+    files = sorted(p for p in (port / "src").rglob("*") if p.suffix in (".java", ".kt"))
+    runner.cfg = dict(v.cfg, focus=files)
+    return runner
 
 
 def confirm_bodies(v, root, plan, intent):
@@ -176,17 +191,29 @@ def confirm_bodies(v, root, plan, intent):
         return {}
     base = v.root / "intent"
     port = base / "migration"
-    runner = copy.copy(v)
-    files = sorted((port / "src").rglob("*.java"))
-    runner.cfg = dict(v.cfg, focus=files)
+    runner = fixture_runner(v, port)
 
     def snapshot(directory):
-        return Snapshot(
-            {
-                p.relative_to(directory).as_posix(): p.read_text()
-                for p in directory.rglob("*.java")
-            }
-        )
+        from .kotlin import declarations
+
+        ranges = {
+            k: r["lines"]
+            for k, r in declarations(
+                getattr(v, "kotlin_index", {}), directory.rglob("*.kt")
+            ).items()
+        }
+        sources = {
+            p.relative_to(directory).as_posix(): p.read_text()
+            for p in directory.rglob("*.java")
+        }
+        if sources:
+            ranges.update(
+                {
+                    k: (m.node.start_point.row, m.node.end_point.row)
+                    for k, m in Snapshot(sources).members.items()
+                }
+            )
+        return ranges
 
     source = snapshot(base / "tests")
     projected = snapshot(port / "src")

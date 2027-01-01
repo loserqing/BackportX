@@ -1,27 +1,41 @@
-# Inside a backport
+# Independent verification for coding agents
 
-[Back to the CLI](../README.md) · [Editable SVG](architecture.svg)
+[README](../README.md) · [English SVG](architecture.svg) · [中文架构图](architecture.zh-CN.svg) · [Verification details](verification.md)
 
-![The Java CLI repair workflow](architecture.png)
+![A submitted patch and trusted inputs flow through baseline, candidate and rollback checks. CI consumes an exit code and maintainers review evidence.](architecture.png)
 
-Read the first row from left to right. Follow the second row back to the report. The bottom row is the optional repair loop. Draft-only mode stops after generating a patch. The [Window example](../examples/README.md) runs classpath checks and illustrates the decisions without invoking the model or the historical audit.
+## Who owns each decision
 
-## Where each decision lives
+| Participant | Responsibility |
+| --- | --- |
+| Agent or developer | Propose a production diff against the old branch. Revise it in a separate attempt if the evidence warrants a change. |
+| Project maintainers | Select the upstream revisions, maintenance baseline, trusted reference artifacts and tests. Decide how to handle incompatible requirements. |
+| BackportX Verify | Evaluate the submitted bytes locally. Report target fixes, regressions and evidence gaps without asking a model for a decision. |
+| CI and reviewers | Run the trusted verifier, enforce its exit code as a required check and review downstream behavior before merging. |
 
-| Question | Implementation | Evidence to inspect |
+An agent can call the CLI during development. The protected job runs it again against the reviewed patch and project-controlled inputs. Reports are unsigned. A JSON file supplied by an agent cannot establish what a trusted runner executed.
+
+## From a patch to a verdict
+
+1. **Bind the inputs.** The [shared workflow](../src/backportx/external.py) checks the optional patch digest, limits the diff to eligible sources and uses temporary Git indexes. Reversing the diff must restore the original source bytes.
+2. **Establish the baseline.** Identify the tests affected by the upstream change. Record the original results and test identities before evaluating the candidate. Already-green targets do not establish a repair.
+3. **Compare behavior.** Run the target, control and historical suites. Check compatibility and coverage. Preserve the distinction between a broken caller, an unavailable build and missing proof.
+4. **Replay the failure.** A clean reverse diff proves the source was restored. The verifier also checks that the original failure returns. The Java and Python adapters add their own checks for historical behavior.
+5. **Return the decision.** Each adapter can veto a patch. The shared gate checks the result against the submitted digest, rollback evidence, historical acceptance and audit. A successful run also requires an observation record. Verify never grants merge permission.
+
+| Adapter | Tests and compatibility | Historical evidence |
 | --- | --- | --- |
-| What did the upstream change intend to fix? | [Contracts](../src/backportx/contracts.py) and [test selection](../src/backportx/precision.py) classify the API change and identify changed tests. | `contract.json` and the test plan |
-| Does the old branch need this change? | [Applicability](../src/backportx/applicability.py) checks repeated results, test identity and exact source equality. | `applicability.json` in assessment mode |
-| Which edits fit the older branch? | [Porting](../src/backportx/port.py) aligns declarations. [Dependency selection](../src/backportx/repair_scope.py) uses compiler feedback, available history and withdrawal checks. | `plan.json` and `candidate.patch` when generated |
-| Which behaviors changed? | [Verification](../src/backportx/verify.py) compares baseline and candidate outcomes. [Historical acceptance](../src/backportx/acceptance.py) adds frozen test identities and additional checks. | `report.json` and, when enabled, `acceptance/decision.json` |
-| Can another proposal help? | [Semantic repair](../src/backportx/semantic_agent.py) handles bounded model proposals. The [CLI](../src/backportx/cli.py) runs the local checks and selects the output. | `semantic.json` or `repair.json` where available |
+| [Java](../src/backportx/java_verify.py) | JUnit Platform, optional [Kotlin/JVM test sources](verification.md#kotlin-tests-for-java-patches), javac, japicmp and JaCoCo | Rebuild the reference module, compare it with the old JAR and replay method changes. [Exception recovery](../src/backportx/runtime_contract.py) has its own evidence record. |
+| [Python preview](../src/backportx/python_verify.py) | pytest, Griffe and coverage.py | Compare with a trusted wheel and repeat the candidate and function restoration checks. |
 
-## Who controls acceptance?
+## Reading a HOLD
 
-An upstream assertion can pass while a previously working caller fails. The [conflict example](../examples/README.md#2-a-caller-needs-the-old-behavior) reproduces that situation. New API additions have separate evidence requirements, including a check that the new method was actually exercised.
+The [strict examples](verification.md#strict-sample-suite) include the same fix with two different reasons to hold it. With a signed-range caller, `legacy_regressions` identifies a concrete failure. With a missing reference artifact, the verifier cannot complete the historical audit. The first case calls for a compatibility decision. The second calls for the original artifact.
 
-With `--deepseek-agent --repair` and the required verification inputs, the combined loop allows up to four model requests, including lookups, and at most two proposals. A repeated proposal may stop before compilation. A historical revision must clear both the normal verification checks and the historical checks. Missing evidence can block selection even when a target assertion passes.
+An exception can also disappear without satisfying the required assertion checks. An exception-only result applies to its measured scope. Read the top-level gate and exit code before acting on any individual check.
 
-Treat the report's `accepted` field as a decision about the supplied checks. It grants no release approval. A patch file may survive a failed run. Review the code, test scope, compatibility expectations and full downstream build before merging.
+## Integration boundary
 
-[Setup and flags](../REFERENCE.md) · [Historical workflow in Chinese](../HISTORY.md#联合语义修复) · [Model and test permissions](../SECURITY.md)
+Use [the CI invocation](verification.md#exception-recovery-and-the-required-check) in an isolated, trusted job. Exit 0 with `accepted=true` and a matching digest means the configured checks passed. Exit 3 requests review and exit 4 means verification was blocked. Fail the job on missing evidence or unexpected exits. Always use a fresh output directory.
+
+The [optional Java drafting and repair workflow](../REFERENCE.md#advanced-options) is a separate producer of patches. Its model settings and proposals have no role in the independent `verify` decision. [Execution and data handling](../SECURITY.md)

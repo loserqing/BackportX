@@ -130,6 +130,8 @@ def resolve(methods, case):
     exact = methods.get("@" + case)
     if exact:
         return exact[0] if len(exact) == 1 else None
+    if methods.get(case.removesuffix("()")) == [case]:
+        return case
     stem = case.split("(", 1)[0].split("[", 1)[0]
     options = methods.get(stem, [])
     if len(options) == 1:
