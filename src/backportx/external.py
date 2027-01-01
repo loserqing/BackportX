@@ -76,6 +76,24 @@ def commands(sub):
         "--require-patch-sha256",
         help="pin the reviewed patch digest in a trusted CI job",
     )
+    p.add_argument(
+        "--behavior",
+        type=Path,
+        help="reviewed behavior proposal for --binding or --auto-bind",
+    )
+    p.add_argument(
+        "--binding",
+        type=Path,
+        help="trusted native binding with approved proposal SHA-256",
+    )
+    p.add_argument(
+        "--auto-bind",
+        action="store_true",
+        help="regenerate a reviewed API binding from snapshots",
+    )
+    p.add_argument(
+        "--require-mapping-sha256", help="approved bind evidence digest for --auto-bind"
+    )
     p.add_argument("--out", type=Path, required=True, help="fresh evidence directory")
     p.add_argument(
         "--trust-tests",
@@ -137,6 +155,25 @@ def configure(args, port):
         require(not args.native_build, "use the native cache or --build-deps, not both")
     adapter = adapters()[getattr(args, "language", "java")]
     params = adapter.configure(args, cfg, port)
+    auto = getattr(args, "auto_bind", False)
+    mapping_pin = getattr(args, "require_mapping_sha256", None)
+    if auto or mapping_pin is not None:
+        require(
+            auto
+            and args.behavior
+            and not args.binding
+            and not refs
+            and mapping_pin
+            and len(mapping_pin) == 64,
+            "automatic binding requires snapshots, --behavior and --require-mapping-sha256, without --binding",
+        )
+    elif getattr(args, "behavior", None) or getattr(args, "binding", None):
+        require(
+            args.behavior and args.binding, "provide --behavior and --binding together"
+        )
+        from .native_cases import read
+
+        params.behavior_policy = read(args)
     require(
         all(
             not args.out.resolve().is_relative_to(p.resolve())
@@ -243,7 +280,20 @@ def run(args, port):
         )
         args.out.mkdir(parents=True, exist_ok=False)
         out = args.out.resolve()
-        data = evaluate(params, out, args.language)
+        if getattr(args, "auto_bind", False):
+            from .api_binding import generate
+
+            folder = out / "mapping"
+            folder.mkdir()
+            params.options.behavior_policy = generate(
+                args, folder, params.options.inputs, pin=args.require_mapping_sha256
+            )
+        if getattr(params.options, "behavior_policy", None):
+            from .native_cases import verify
+
+            data = verify(params, out, args.language, evaluate)
+        else:
+            data = evaluate(params, out, args.language)
         require(
             json.loads(args.config.read_bytes()) == params.cfg
             and args.patch.read_bytes() == params.submitted,
@@ -496,7 +546,7 @@ def decision(data, args, folder):
         schema="backportx.verify/v1",
         **{
             k: data[k]
-            for k in ("gate", "private_removals", "runtime_contract")
+            for k in ("gate", "private_removals", "runtime_contract", "behavior")
             if k in data
         },
         **({"source_check": data["source_check"]} if "source_check" in data else {}),

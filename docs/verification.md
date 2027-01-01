@@ -14,6 +14,9 @@ flowchart TD
   F --> G[One report and CLI decision]
 ```
 
+Use [optional behavior contracts](behavior-contract.md) to verify reviewed
+agent proposals as additional JUnit or pytest cases after the original gate.
+
 ## Who checks what
 
 [The shared workflow](../src/backportx/external.py) requires explicit trust,

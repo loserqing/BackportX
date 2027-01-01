@@ -4,7 +4,7 @@
 
 把上游修复移植到旧分支时，Agent 可以让新测试通过，却无意中改变旧系统依赖的行为。把原始补丁、上游变更和旧版测试交给 `backportx verify`，它会检查修复效果、复测旧版行为，再回滚补丁，看原来的失败能否重现。**验收过程不调用大模型。**
 
-[安装与试用](#安装与试用) · [接入 Agent](#独立验证已有补丁) · [架构图](#架构图) · [命令参考](REFERENCE.md) · [English](README.md)
+[安装与试用](#安装与试用) · [接入 Agent](#独立验证已有补丁) · [行为契约](#行为契约与-api-映射) · [架构图](#架构图) · [命令参考](REFERENCE.md) · [English](README.md)
 
 ## 同一份补丁，两种验收结果
 
@@ -18,6 +18,16 @@
 
 报告会列出失败的具体用例。Agent 可以据此修改补丁。如果新旧版本对同一输入的要求确实冲突，就需要维护者决定旧分支应保留哪种行为。
 
+## 行为契约与 API 映射
+
+**GitHub 源码版功能。** 维护者可以把补丁应修复的行为和旧系统必须保留的行为写进同一份[契约](examples/behavior/range.json)。例如，反向区间的长度应归零，正常区间的长度仍按旧版计算。
+
+1. Agent 或维护者提出具体输入和期望结果。运行 `backportx bind`，从上游和旧版的源码、测试快照推导 API 映射。这一步不读取候选补丁。
+2. 维护者核对入口、参数和调用依据，单独保存审核过的映射摘要。存在歧义时停止自动映射。
+3. `backportx verify` 重新核对映射。原有验收通过后，再追加 JUnit 或 pytest 用例。新增用例不能抵消原有测试失败。
+
+[中英文使用说明](docs/behavior-contract.zh-CN.md) · [Java 和 Python 复演](examples/behavior/replay.py)
+
 ## 架构图
 
 ![Agent 交付原始补丁，BackportX 独立比对基线、候选版本和回滚结果，CI 读取退出码，维护者根据证据决定是否合并。](docs/architecture.zh-CN.png)
@@ -26,18 +36,21 @@
 
 ## 安装与试用
 
-[BackportX 0.2.0](https://pypi.org/project/backportx/0.2.0/) 提供独立验收门禁，支持用 [Kotlin/JVM 测试验收 Java 补丁](docs/verification.md#kotlin-tests-for-java-patches)和[异常修复契约](docs/verification.md#exception-recovery-and-the-required-check)。验收 Java 补丁可用 `python -m pip install "backportx==0.2.0"` 安装。使用 Agent 技能前请核对其锁定的 CLI 版本。
+要使用行为契约和自动映射，请按下方步骤从当前源码安装。PyPI 上的 [BackportX 0.2.0](https://pypi.org/project/backportx/0.2.0/) 提供独立验收门禁，支持用 [Kotlin/JVM 测试验收 Java 补丁](docs/verification.md#kotlin-tests-for-java-patches)和[异常修复契约](docs/verification.md#exception-recovery-and-the-required-check)。验收 Java 补丁可用 `python -m pip install "backportx==0.2.0"` 安装。使用 Agent 技能前请核对其锁定的 CLI 版本。
 
 以下示例同时验证 Java 和 Python 补丁。在 macOS 或 Linux 上准备 Python 3.11 或 3.12、Git 和 JDK 17，进入仓库根目录执行。先审阅[示例代码](examples/strict/)，测试与构建脚本会以当前用户权限运行，请使用隔离环境。
 
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install '.[python-verify]' 'wheel==0.48.0'
+python -m pip install '.[python-verify,behavior]' 'wheel==0.48.0'
 backportx setup --download --coverage
 backportx doctor --verify
 python examples/strict/check.py --out out/strict
+python examples/behavior/behavior.py examples/behavior/range.json
 ```
+
+最后一条命令仅展示契约计划。执行 `python examples/behavior/discovery.py` 可以从生成映射到独立验收，跑完两种语言的示例。
 
 对比 `out/strict/java/fixed-1.json` 和 `out/strict/java/conflict-1.json`。两份报告中的补丁哈希相同，第二份的 `legacy_regressions` 会列出依赖区间方向的用例。脚本成功表示验收结果符合预期，其中也包括应当拒绝的补丁。复跑请换用新的输出目录。
 

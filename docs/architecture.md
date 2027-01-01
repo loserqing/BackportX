@@ -28,6 +28,14 @@ An agent can call the CLI during development. The protected job runs it again ag
 | [Java](../src/backportx/java_verify.py) | JUnit Platform, optional [Kotlin/JVM test sources](verification.md#kotlin-tests-for-java-patches), javac, japicmp and JaCoCo | Rebuild the reference module, compare it with the old JAR and replay method changes. [Exception recovery](../src/backportx/runtime_contract.py) has its own evidence record. |
 | [Python preview](../src/backportx/python_verify.py) | pytest, Griffe and coverage.py | Compare with a trusted wheel and repeat the candidate and function restoration checks. |
 
+## Optional behavior contracts
+
+**Before verification**, an agent can propose a [contract](behavior-contract.md) with inputs, expected results and observable state. Repair cases use the fixed upstream behavior. Preservation cases use the old branch. [Discovery](../src/backportx/api_binding.py) maps a contract to an existing API from snapshots. The maintainer reviews the evidence and pins its digest outside the patch. A reviewed manual mapping is also supported.
+
+**During verification**, the CLI rechecks the approved inputs. [Native test generation](../src/backportx/native_cases.py) adds JUnit or pytest cases only after the unmodified checks pass. Both runs must use the same candidate. Original test identities and outcomes must survive, and the extra tests must demonstrate their stated role. The report links the contract to the executed tests.
+
+**Formal verification interface · reserved.** The [contract plan](../src/backportx/behavior_proposal.py) distinguishes examples from a requested range proof. Only concrete cases contribute test evidence. Range obligations remain `UNPROVED`.
+
 ## Reading a HOLD
 
 The [strict examples](verification.md#strict-sample-suite) include the same fix with two different reasons to hold it. With a signed-range caller, `legacy_regressions` identifies a concrete failure. With a missing reference artifact, the verifier cannot complete the historical audit. The first case calls for a compatibility decision. The second calls for the original artifact.

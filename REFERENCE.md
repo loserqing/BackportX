@@ -36,6 +36,14 @@ backportx init --before ../before --after ../after --target ../old \
 
 ## External patch verification
 
+For [optional native behavior tests](docs/behavior-contract.md#native-bindings),
+install the `behavior` extra and pass `--behavior proposal.json --binding approved.json`.
+For snapshot repairs, [generate a reviewable mapping](docs/behavior-contract.md#api-binding-discovery)
+with `backportx bind`. After independent review, replace `--binding approved.json`
+with `--auto-bind --require-mapping-sha256 "$APPROVED_MAPPING_SHA256"`.
+Verify checks the unmodified suite first. The binding must independently pin
+the approved proposal digest. Only reviewed project inputs may be executed.
+
 Java is the default. Use `--language python` for [Python snapshot verification](docs/python-verify.md). Both adapters follow the [same verification workflow](docs/verification.md) and return `backportx.verify/v1`. The Java input formats below apply to Java only.
 
 Use 0.1.0a3 or later for a **pre-existing Java production diff**. First set up coverage with `backportx setup --download --coverage`. Prepare the old branch's classes, dependencies, trusted upstream focus/control tests and old legacy tests as in [Prepare a verification run](#prepare-a-verification-run). Include the full old test source root in `sources` for historical reconstruction. Use `backportx doctor --verify environment.json --target-coverage PATH` to check tools. Run only trusted inputs in isolation. Executing the patch and tests grants them your process permissions.

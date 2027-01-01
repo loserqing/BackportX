@@ -321,6 +321,12 @@ def prepare(submission, out):
     cfg, paths = submission.cfg, args.inputs
     versions = {p: metadata.version(p) for p in ("pytest", "coverage", "griffe")}
     inputs = {k: read_tree(paths[k], k in TREES) for k in (*TREES, *SUITES)}
+    originals = inputs
+    if getattr(args, "native_cases", None):
+        from .native_cases import python_tests
+
+        inputs = {k: dict(v) for k, v in originals.items()}
+        python_tests(args.native_cases, inputs, out)
     trees = {k: inputs[k] for k in TREES}
     before, after, old = (trees[k] for k in TREES)
     require(
@@ -398,7 +404,7 @@ def prepare(submission, out):
             json.loads((out / "repeat.json").read_bytes()) == replay
             and (out / "candidate.patch").read_bytes() == submission.submitted
             and json.loads((out / "frozen.json").read_bytes()) == frozen
-            and all(read_tree(paths[k], k in TREES) == v for k, v in inputs.items())
+            and all(read_tree(paths[k], k in TREES) == v for k, v in originals.items())
             and all(
                 json.loads((out / (k + ".json")).read_bytes()) == v
                 for k, v in {**evidence, **probes}.items()

@@ -9,7 +9,7 @@ from pathlib import Path
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
-from . import external, java_verify, onboarding
+from . import api_binding, external, java_verify, onboarding
 from .assistant import DeepSeek
 from .contracts import SUCCESS
 from .history import source_map
@@ -51,6 +51,7 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="command", required=True)
     onboarding.commands(sub)
     external.commands(sub)
+    api_binding.commands(sub)
     view = sub.add_parser(
         "show", help="summarize an existing output directory or report.json"
     )
@@ -229,6 +230,8 @@ def main(argv=None):
         help="With --deepseek-lifecycle: trace trusted classes, allow the existing classpath Byte Buddy agent on Mockito self-attach errors and send measured production differences for a bounded correction and at most one follow-up for a verified null regression.",
     )
     args = parser.parse_args(argv)
+    if args.command == "bind":
+        return api_binding.run(args)
     if args.command == "verify":
         return external.run(args, port)
     if args.command == "show":

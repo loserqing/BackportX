@@ -4,7 +4,7 @@
 
 A coding agent can make the upstream test pass and still break an older caller. Give `backportx verify` the exact patch, the upstream change and the maintenance branch’s test inputs. It checks the fix, replays old behavior and rolls the change back to see whether the failure returns. **Verify makes no model calls.**
 
-[Quick start](#quick-start) · [Agent integration](#verify-an-existing-patch) · [Architecture](#architecture) · [CLI reference](REFERENCE.md) · [中文说明](README.zh-CN.md)
+[Quick start](#quick-start) · [Agent integration](#verify-an-existing-patch) · [Behavior contracts](#behavior-contracts-and-api-mapping) · [Architecture](#architecture) · [CLI reference](REFERENCE.md) · [中文说明](README.zh-CN.md)
 
 ## One patch, two decisions
 
@@ -18,6 +18,16 @@ An upstream fix changes `length(5, 2)` from `-3` to `0`. An older caller uses th
 
 The report names the affected test. An agent can use that evidence to revise its patch. If the two requirements genuinely conflict, the maintainer decides which behavior the branch must preserve.
 
+## Behavior contracts and API mapping
+
+**Available from this checkout.** A [behavior contract](examples/behavior/range.json) records what should change and what should stay the same. For example, a reversed interval should return zero while a forward interval should keep its old length.
+
+1. An agent or maintainer proposes inputs and expected outcomes. `backportx bind` derives an API mapping from upstream and maintenance source and test snapshots without reading the candidate patch.
+2. A maintainer reviews the entry point, arguments and call sites and pins the mapping digest independently. Ambiguous mappings stop discovery.
+3. `backportx verify` checks the mapping again. Only after the original checks pass does it add JUnit or pytest cases. Extra cases cannot override an existing failure.
+
+[Contract guide and CLI commands](docs/behavior-contract.md) · [Java and Python replay](examples/behavior/replay.py)
+
 ## Architecture
 
 ![An agent submits a diff. BackportX checks the baseline, candidate and rollback. CI reads the exit code and maintainers review the evidence.](docs/architecture.png)
@@ -26,18 +36,21 @@ The report names the affected test. An agent can use that evidence to revise its
 
 ## Quick start
 
-[BackportX 0.2.0](https://pypi.org/project/backportx/0.2.0/) includes the verification gate, [Kotlin/JVM tests for Java patches](docs/verification.md#kotlin-tests-for-java-patches) and [exception recovery evidence](docs/verification.md#exception-recovery-and-the-required-check). Install with `python -m pip install "backportx==0.2.0"` for Java. Check the version pinned by your agent skill before use.
+For behavior contracts and automatic mapping, install from the checkout below. The published [BackportX 0.2.0](https://pypi.org/project/backportx/0.2.0/) includes the verification gate, [Kotlin/JVM tests for Java patches](docs/verification.md#kotlin-tests-for-java-patches) and [exception recovery evidence](docs/verification.md#exception-recovery-and-the-required-check). Install with `python -m pip install "backportx==0.2.0"` for Java. Check the version pinned by your agent skill before use.
 
 The example below exercises both adapters on macOS or Linux with Python 3.11 or 3.12, Git and JDK 17. Start at the checkout root. Review the [fixtures](examples/strict/) before running them. Use an isolated environment because tests and builds run with your permissions.
 
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install '.[python-verify]' 'wheel==0.48.0'
+python -m pip install '.[python-verify,behavior]' 'wheel==0.48.0'
 backportx setup --download --coverage
 backportx doctor --verify
 python examples/strict/check.py --out out/strict
+python examples/behavior/behavior.py examples/behavior/range.json
 ```
+
+The last command prints the contract plan without running project code. To exercise the mappings end to end, run `python examples/behavior/discovery.py`.
 
 Compare `out/strict/java/fixed-1.json` and `out/strict/java/conflict-1.json`. The patch hashes match. The second report lists the broken caller under `legacy_regressions`. The runner succeeds when **both** decisions match expectations. Use a fresh output path for another run.
 

@@ -511,6 +511,10 @@ def prepare(submission, output, *, profile=True):
         verifier = runner(args, out)
         verifier.observations = {}
         verifier.configure(target)
+        if getattr(args, "native_cases", None):
+            from .native_cases import java_tests
+
+            java_tests(args.native_cases, verifier.cfg, out)
         from .source_restore import prepare as prepare_sources
 
         restore = getattr(args, "restore_build", None)

@@ -34,6 +34,20 @@ def helper_key(member):
     return member.owner, tuple(erased(member.node))
 
 
+def is_test(m):
+    method = m.symbol.split("(")[0]
+    return (
+        method.startswith("test")
+        and m.symbol.endswith("()")
+        and "public" in m.flags
+        and m.node.child_by_field_name("type") is not None
+        and m.node.child_by_field_name("type").type == "void_type"
+    ) or re.search(
+        r"@(?:[\w$]+\.)*(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)\b",
+        m.header(),
+    )
+
+
 def plan(control, focus):
     """Freeze the set of target tests from sources alone, before observing outcomes."""
     if not control or not focus:
@@ -64,19 +78,7 @@ def plan(control, focus):
             continue
         method = m.symbol.split("(")[0]
         methods[m.owner + "#" + method].append(key)
-        if key in delta and (
-            (
-                method.startswith("test")
-                and m.symbol.endswith("()")
-                and "public" in m.flags
-                and m.node.child_by_field_name("type") is not None
-                and m.node.child_by_field_name("type").type == "void_type"
-            )
-            or re.search(
-                r"@(?:[\w$]+\.)*(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)\b",
-                m.header(),
-            )
-        ):
+        if key in delta and is_test(m):
             tests[key] = delta[key]
 
     def expectations(m):

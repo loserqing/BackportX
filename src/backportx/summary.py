@@ -88,6 +88,11 @@ def render(data, root=None):
                 rows.append(f"  {field}: {test}")
             if len(tests) > 5:
                 rows.append(f"  {len(tests) - 5} more {field} in report.json")
+    if data.get("behavior"):
+        evidence = data["behavior"]
+        rows.append(
+            f"Behavior cases  {evidence['status']}  ({evidence.get('cases', 0)} bound)"
+        )
     if data.get("api"):
         rows.append(f"API: {data['api']}")
     precision = data.get("precision") or {}

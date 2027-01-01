@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1800" height="1016" viewBox="0 0 900 508" role="img" aria-labelledby="title desc" font-family="Helvetica Neue, PingFang SC, Microsoft YaHei, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1800" height="1232" viewBox="0 0 900 616" role="img" aria-labelledby="title desc" font-family="Helvetica Neue, PingFang SC, Microsoft YaHei, sans-serif">
 <title id="title">BackportX · 编程智能体的独立验收流程</title>
-<desc id="desc">智能体交付补丁，维护者提供上游变更、旧版本和测试。BackportX 在独立环境中对照验证，CI 读取退出码，维护者结合报告决定是否合并。</desc>
+<desc id="desc">智能体交付补丁，维护者提供上游变更、旧版本和测试。BackportX 在独立环境中对照验证，CI 读取退出码，维护者结合报告决定是否合并。 原有验收通过后，可按已审核的行为契约增加原生测试。</desc>
 <defs>
 <g id="bx-plate" stroke-linejoin="round" stroke="#6B8396" stroke-width="1.2">
 <path d="M0 60H80L82 63H2Z M80 0L82 3V63L80 60Z" fill="#EAF1F6"/>
@@ -56,18 +56,18 @@
 <path d="M-25 8H-3M-27 14H9" stroke="#007970" stroke-width="2"/>
 </g>
 </defs>
-<rect width="900" height="508" fill="#FFFFFF"/>
+<rect width="900" height="616" fill="#FFFFFF"/>
 <rect x="10" y="8" width="428" height="87" rx="12" fill="#F8F6FE" stroke="#D8CCF4" stroke-width="1.4"/>
 <rect x="462" y="8" width="428" height="87" rx="12" fill="#F6F9FC" stroke="#D3E1EB" stroke-width="1.4"/>
 <use xlink:href="#bx-patch" transform="translate(63 48) scale(0.83)"/>
 <use xlink:href="#bx-in" transform="translate(515 49) scale(0.78)"/>
 <text x="119" y="40" font-size="20" font-weight="700" fill="#6342A2" text-anchor="start" >编程智能体或开发者</text>
-<text x="119" y="69" font-size="16" font-weight="400" fill="#425F74" text-anchor="start" >交付一份回移补丁  ·  change.patch</text>
+<text x="119" y="69" font-size="16" font-weight="400" fill="#425F74" text-anchor="start" >回移补丁及可选的行为契约提案</text>
 <text x="568" y="40" font-size="20" font-weight="700" fill="#132F46" text-anchor="start" >项目方指定的验收依据</text>
 <text x="568" y="69" font-size="16" font-weight="400" fill="#425F74" text-anchor="start" >上游修复、旧版源码与制品、测试用例</text>
 <path d="M224 96v28m-6 -6l6 6 6 -6" stroke="#006E65" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
 <path d="M676 96v28m-6 -6l6 6 6 -6" stroke="#006E65" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
-<rect x="10" y="130" width="880" height="237" rx="12" fill="#F1FAF8" stroke="#83BFB5" stroke-width="1.4"/>
+<rect x="10" y="130" width="880" height="345" rx="12" fill="#F1FAF8" stroke="#83BFB5" stroke-width="1.4"/>
 <text x="34" y="166" font-size="23" font-weight="700" fill="#006E65" text-anchor="start" font-family="Menlo, monospace">backportx verify</text>
 <text x="864" y="165" font-size="16" font-weight="500" fill="#006E65" text-anchor="end" >独立命令行工具  /  无需调用大模型</text>
 <path d="M34 184H866" stroke="#B9DCD6" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
@@ -85,6 +85,16 @@
 <text x="736" y="293" font-size="20" font-weight="700" fill="#132F46" text-anchor="middle" >回滚并复测</text>
 <text x="736" y="321" font-size="16" font-weight="400" fill="#425F74" text-anchor="middle" >确认原始失败能否重现</text>
 <text x="736" y="344" font-size="16" font-weight="400" fill="#425F74" text-anchor="middle" >分别记录证据缺口和回归</text>
+<path d="M34 363H866" stroke="#B9DCD6"/>
+<rect x="32" y="379" width="568" height="79" rx="9" fill="#fff" stroke="#B9DCD6"/>
+<path d="M600 419H628" stroke="#6B8396" stroke-width="1.7" stroke-dasharray="4 4"/>
+<rect x="628" y="379" width="240" height="79" rx="9" fill="#F6F9FC" stroke="#8299AA" stroke-dasharray="5 4" stroke-width="1.5"/>
+<text x="49" y="408" font-size="18" font-weight="700" fill="#006E65" text-anchor="start">行为契约验收（可选）</text>
+<text x="582" y="408" font-size="15" font-weight="500" fill="#425F74" text-anchor="end">Java · Python</text>
+<text x="49" y="439" font-size="16" font-weight="500" fill="#132F46" text-anchor="start">审核自动生成的 API 映射  →  通过原有验收  →  追加 JUnit 或 pytest 用例</text>
+<text x="748" y="411" font-size="17" font-weight="700" fill="#425F74" text-anchor="middle">形式化验证接口</text>
+<text x="748" y="438" font-size="16" font-weight="500" fill="#526B7C" text-anchor="middle">预留</text>
+<g transform="translate(0 108)">
 <path d="M224 368v28m-6 -6l6 6 6 -6" stroke="#006E65" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
 <path d="M676 368v28m-6 -6l6 6 6 -6" stroke="#006E65" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
 <rect x="10" y="402" width="428" height="97" rx="12" fill="#FFFFFF" stroke="#CCDCE5" stroke-width="1.4"/>
@@ -97,4 +107,5 @@
 <text x="486" y="434" font-size="19" font-weight="700" fill="#132F46" text-anchor="start" >维护者决定是否合并</text>
 <text x="486" y="458" font-size="16" font-weight="400" fill="#425F74" text-anchor="start" >结合 report.json 与下游 CI 结果复核</text>
 <text x="486" y="481" font-size="16" font-weight="400" fill="#425F74" text-anchor="start" >门禁通过后仍需授权合并</text>
+</g>
 </svg>

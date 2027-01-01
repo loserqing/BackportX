@@ -1,0 +1,17 @@
+{
+  "schema": "backportx.behavior/draft-1",
+  "operation": "queue.take",
+  "intent": "An empty queue raises a stable public error and keeps its size.",
+  "clauses": [
+    {
+      "id": "empty",
+      "kind": "preserve",
+      "basis": "Maintenance API contract for an empty queue",
+      "scope": "examples",
+      "inputs": {"initial.size": {"type": "integer", "minimum": 0, "maximum": 0}},
+      "cases": [
+        {"id": "no-elements", "given": {"initial.size": 0}, "expect": {"raises": "empty-queue", "state": {"size": 0}}}
+      ]
+    }
+  ]
+}

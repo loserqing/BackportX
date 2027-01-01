@@ -114,7 +114,7 @@ def python(folder, tools):
     return name, old, fix, result
 
 
-def run(language, folder, prepare, tools):
+def run(language, folder, prepare, tools, *, extra=()):
     folder.mkdir(parents=True)
     name, old, fix, cases = prepare(folder, tools)
     for case, expected in EXPECT.items():
@@ -143,6 +143,7 @@ def run(language, folder, prepare, tools):
                     "--out",
                     out,
                     "--trust-tests",
+                    *extra,
                     "--json",
                 ],
                 capture_output=True,

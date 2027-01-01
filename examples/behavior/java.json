@@ -1,0 +1,10 @@
+{
+  "language": "java",
+  "operation": "range.length",
+  "proposal_sha256": "9460f20ffb7e423866a712e7b3a20d09da0fe5a76acbf3a1dde259f2ef3d05f2",
+  "call": "example.Window.length",
+  "args": [
+    "start",
+    "end"
+  ]
+}

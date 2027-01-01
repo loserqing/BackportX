@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BackportX proposed behavior contract, draft 1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "operation", "intent", "clauses"],
+  "properties": {
+    "schema": {"const": "backportx.behavior/draft-1"},
+    "operation": {"$ref": "#/$defs/id"},
+    "intent": {"$ref": "#/$defs/text"},
+    "clauses": {
+      "type": "array", "minItems": 1, "maxItems": 64,
+      "items": {"$ref": "#/$defs/clause"}
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]{0,79}$"},
+    "text": {"type": "string", "pattern": "\\S", "maxLength": 1024},
+    "integer": {"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991},
+    "domain": {
+      "description": "Closed subset of JSON Schema for one normalized input.",
+      "type": "object",
+      "oneOf": [
+        {
+          "required": ["type", "minimum", "maximum"], "additionalProperties": false,
+          "properties": {
+            "type": {"const": "integer"},
+            "minimum": {"$ref": "#/$defs/integer"},
+            "maximum": {"$ref": "#/$defs/integer"}
+          }
+        },
+        {
+          "required": ["type"], "additionalProperties": false,
+          "properties": {"type": {"enum": ["boolean", "null"]}}
+        },
+        {
+          "required": ["type", "maxLength"], "additionalProperties": false,
+          "properties": {
+            "type": {"const": "string"},
+            "maxLength": {"type": "integer", "minimum": 0, "maximum": 4096}
+          }
+        }
+      ]
+    },
+    "record": {
+      "type": "object", "maxProperties": 32,
+      "propertyNames": {"$ref": "#/$defs/id"},
+      "additionalProperties": {"$ref": "#/$defs/domain"}
+    },
+    "clause": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "kind", "basis", "scope", "inputs", "cases"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "kind": {"enum": ["repair", "preserve", "addition"]},
+        "basis": {"$ref": "#/$defs/text"},
+        "scope": {"enum": ["examples", "all_in_domain"]},
+        "inputs": {"$ref": "#/$defs/record"},
+        "cases": {
+          "type": "array", "minItems": 1, "maxItems": 128,
+          "items": {"$ref": "#/$defs/case"}
+        }
+      }
+    },
+    "case": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "given", "expect"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "given": {"type": "object", "maxProperties": 32},
+        "expect": {
+          "type": "object", "additionalProperties": false,
+          "oneOf": [{"required": ["returns"]}, {"required": ["raises"]}],
+          "properties": {
+            "returns": {},
+            "raises": {"$ref": "#/$defs/id"},
+            "state": {"type": "object", "minProperties": 1, "propertyNames": {"$ref": "#/$defs/id"}}
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "schema": "backportx.behavior/draft-1",
+  "operation": "range.length",
+  "intent": "Clamp reversed intervals to zero and retain ordinary lengths.",
+  "clauses": [
+    {
+      "id": "reversed",
+      "kind": "repair",
+      "basis": "Upstream Window.length and window.length after the fix",
+      "scope": "all_in_domain",
+      "inputs": {
+        "start": {"type": "integer", "minimum": 5, "maximum": 20},
+        "end": {"type": "integer", "minimum": 0, "maximum": 4}
+      },
+      "cases": [
+        {"id": "reversed-short", "given": {"start": 8, "end": 3}, "expect": {"returns": 0}},
+        {"id": "reversed-edge", "given": {"start": 20, "end": 0}, "expect": {"returns": 0}}
+      ]
+    },
+    {
+      "id": "forward",
+      "kind": "preserve",
+      "basis": "Existing callers use the difference for ascending intervals.",
+      "scope": "all_in_domain",
+      "inputs": {
+        "start": {"type": "integer", "minimum": 0, "maximum": 4},
+        "end": {"type": "integer", "minimum": 5, "maximum": 20}
+      },
+      "cases": [
+        {"id": "forward-short", "given": {"start": 1, "end": 8}, "expect": {"returns": 7}}
+      ]
+    }
+  ]
+}

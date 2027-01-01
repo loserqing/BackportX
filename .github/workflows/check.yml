@@ -77,7 +77,12 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - run: python -m pip install ".[python-verify]" "wheel==0.48.0"
+      - run: python -m pip install ".[python-verify,behavior]" "wheel==0.48.0"
       - run: backportx setup --download --coverage
       - name: Repeat strict verification with positive and negative fixtures
         run: python examples/strict/check.py --out "$RUNNER_TEMP/strict"
+      - name: Verify native behavior bindings
+        run: |
+          python examples/behavior/checks.py
+          python examples/behavior/discovery.py
+          python examples/behavior/replay.py --out "$RUNNER_TEMP/behavior"
