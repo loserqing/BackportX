@@ -26,7 +26,7 @@ The report names the affected test. An agent can use that evidence to revise its
 
 ## Quick start
 
-Use the repository checkout for the current gate, [Kotlin/JVM tests](docs/verification.md#kotlin-tests-for-java-patches) and [exception recovery evidence](docs/verification.md#exception-recovery-and-the-required-check). The published [PyPI 0.1.0](https://pypi.org/project/backportx/0.1.0/) and the agent skill’s pinned wheel predate these features.
+[BackportX 0.2.0](https://pypi.org/project/backportx/0.2.0/) includes the verification gate, [Kotlin/JVM tests for Java patches](docs/verification.md#kotlin-tests-for-java-patches) and [exception recovery evidence](docs/verification.md#exception-recovery-and-the-required-check). Install with `python -m pip install "backportx==0.2.0"` for Java. Check the version pinned by your agent skill before use.
 
 The example below exercises both adapters on macOS or Linux with Python 3.11 or 3.12, Git and JDK 17. Start at the checkout root. Review the [fixtures](examples/strict/) before running them. Use an isolated environment because tests and builds run with your permissions.
 

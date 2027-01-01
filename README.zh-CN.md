@@ -26,7 +26,7 @@
 
 ## 安装与试用
 
-本文介绍 GitHub 源码版。[PyPI 0.1.0](https://pypi.org/project/backportx/0.1.0/) 和 Skill 锁定的发行包尚未包含新的门禁字段、[Kotlin 测试支持](docs/verification.md#kotlin-tests-for-java-patches)和[异常修复契约](docs/verification.md#exception-recovery-and-the-required-check)。
+[BackportX 0.2.0](https://pypi.org/project/backportx/0.2.0/) 提供独立验收门禁，支持用 [Kotlin/JVM 测试验收 Java 补丁](docs/verification.md#kotlin-tests-for-java-patches)和[异常修复契约](docs/verification.md#exception-recovery-and-the-required-check)。验收 Java 补丁可用 `python -m pip install "backportx==0.2.0"` 安装。使用 Agent 技能前请核对其锁定的 CLI 版本。
 
 以下示例同时验证 Java 和 Python 补丁。在 macOS 或 Linux 上准备 Python 3.11 或 3.12、Git 和 JDK 17，进入仓库根目录执行。先审阅[示例代码](examples/strict/)，测试与构建脚本会以当前用户权限运行，请使用隔离环境。
 

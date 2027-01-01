@@ -1,6 +1,6 @@
 {
   "name": "backportx",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Check an existing Java backport against upstream behavior and older callers with the local BackportX CLI.",
   "author": {
     "name": "loserqing",

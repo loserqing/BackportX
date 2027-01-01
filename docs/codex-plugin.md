@@ -8,7 +8,7 @@ From the BackportX checkout with Python 3.11 or later, run
 
 ```sh
 python3 tools/package_plugin.py
-unzip -l out/codex/backportx-0.1.0.zip
+unzip -l out/codex/backportx-0.2.0.zip
 ```
 
 The build prints the archive's SHA-256. It includes the Codex manifest, SVG, license, privacy notice, and the three files of the reviewed Java verification skill. No Python runtime, project sources, customer examples, MCP server or hooks are bundled. The plugin and CLI have independent versions.

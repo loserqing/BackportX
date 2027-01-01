@@ -47,7 +47,7 @@ def main(argv=None):
         prog="backportx",
         description="Review Java backports without modifying a checkout.",
     )
-    parser.add_argument("--version", action="version", version="%(prog)s 0.1.0")
+    parser.add_argument("--version", action="version", version="%(prog)s 0.2.0")
     sub = parser.add_subparsers(dest="command", required=True)
     onboarding.commands(sub)
     external.commands(sub)

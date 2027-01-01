@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "backportx"
-version = "0.1.0"
+version = "0.2.0"
 description = "Verify Java and Python backports against upstream fixes and legacy behavior, and draft Java patches"
 readme = "PYPI.md"
 keywords = ["java", "python", "backport", "patch", "verification", "regression-testing", "cherry-pick", "agent-skills"]
